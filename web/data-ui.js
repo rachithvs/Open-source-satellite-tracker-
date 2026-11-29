@@ -30,8 +30,29 @@ function renderKeys() {
           <input name="${esc(f)}" type="${/pass|secret|token|key/.test(f) ? "password" : "text"}" autocomplete="off" ${k.fields.includes(f) && !k.configured ? "required" : ""}></label>`).join("")}
         <div class="pp-row"><button class="primary" type="submit">${k.configured ? "Replace" : "Save"} and test</button>
           ${k.configured ? `<button type="button" data-act="test">Test</button><button type="button" data-act="delete">Delete</button>` : ""}</div>
-      </form></details>`).join("")}`;
+      </form></details>`).join("")}
+    <h3>Orbital elements</h3>
+    <div id="elem-status" class="muted">Loading...</div>
+    <div class="pp-row" style="margin-top:8px"><button type="button" id="elem-refresh">Refresh now</button>
+      <label class="file-btn">Import TLE file<input type="file" id="elem-file" accept=".tle,.txt,.3le" hidden></label></div>
+    <p class="muted" style="font-size:12px">If CelesTrak is blocked on your network the app falls back to Space-Track (save its key above), SatNOGS and the TLE API. You can also download a TLE file in any browser that can reach a source and import it here.</p>`;
+  loadElemStatus();
 }
+async function loadElemStatus() {
+  const el = $("elem-status"); if (!el) return;
+  try {
+    const m = await getJSON(`${API}/meta/sources`), e = m.elements;
+    el.innerHTML = `<strong>${m.tracked}</strong> of ${m.assets} catalogue satellites tracked · source: ${esc(e.source)}${e.fetched_at ? ` · fetched ${esc(new Date(e.fetched_at).toLocaleString())}` : ""}
+      · GNSS transmitters: ${m.gnss_transmitters}${e.last_error ? `<br><span class="pp-err">${esc(e.last_error)}</span>` : ""}${m.unresolved.length ? `<br>Not matched: ${m.unresolved.map(esc).join(", ")}` : ""}`;
+  } catch (err) { el.textContent = err.message; }
+}
+keysRoot.addEventListener("change", async e => {
+  if (e.target.id !== "elem-file" || !e.target.files[0]) return;
+  const el = $("elem-status"); el.textContent = "Importing...";
+  try { const r = await getJSON(`${API}/admin/import-tle`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: await e.target.files[0].text() }) });
+    el.textContent = `Imported ${r.imported} element sets. Reload the page to see them on the globe.`; setTimeout(loadElemStatus, 1500); }
+  catch (err) { el.innerHTML = `<span class="pp-err">${esc(err.message)}</span>`; }
+});
 keysRoot.addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target, p = f.dataset.provider;
@@ -41,6 +62,14 @@ keysRoot.addEventListener("submit", async e => {
   loadKeys();
 });
 keysRoot.addEventListener("click", async e => {
+  if (e.target.id === "elem-refresh") {
+    const el = $("elem-status"); el.textContent = "Fetching from all sources (can take a minute)...";
+    try { const r = await getJSON(`${API}/admin/refresh?force=true`, { method: "POST" });
+      el.textContent = r.updated ? `Updated from ${r.source}: ${r.tracked} satellites tracked. Reload the page to see them.` : `Not updated: ${r.last_error || "no change"}`;
+      setTimeout(loadElemStatus, 2500); }
+    catch (err) { el.innerHTML = `<span class="pp-err">${esc(err.message)}</span>`; }
+    return;
+  }
   const b = e.target.closest("[data-act]"); if (!b) return;
   const p = b.closest("form").dataset.provider;
   b.disabled = true;

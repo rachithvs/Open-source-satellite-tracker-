@@ -29,7 +29,8 @@ cd Open-source-satellite-tracker-/backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"            # add ",clip" for AOI clipping (installs rasterio)
 
-python -m satplat.cli ingest       # current orbital elements from CelesTrak (needs internet)
+python -m satplat.cli ingest       # current orbital elements (CelesTrak, with automatic fallbacks)
+python -m satplat.cli fetch-web-assets   # optional: local CesiumJS + satellite.js (no CDN needed)
 python -m satplat.cli resolve      # which catalogue satellites matched
 uvicorn satplat.main:app --reload  # open http://localhost:8000
 ```
@@ -48,6 +49,26 @@ python -m satplat.cli collections --provider cdse --match sentinel-3
 python -m satplat.cli keys --test earthdata
 python -m satplat.cli validate --warnings
 ```
+
+## Troubleshooting: orbits or web libraries won't download
+
+Some networks cannot reach CelesTrak. `ingest` then falls back automatically, in this order:
+CelesTrak → celestrak.com → **Space-Track** → SatNOGS DB → **TLE API** (tle.ivanstanojevic.me, per satellite).
+
+```bash
+python -m satplat.cli check-network      # which orbit, data and CDN hosts are reachable
+python -m satplat.cli ingest             # prints which source was used and what failed
+```
+
+- **Best fallback: a free Space-Track account** (https://www.space-track.org/auth/createAccount). Then either set
+  `SPACETRACK_IDENTITY` and `SPACETRACK_PASSWORD` in the environment, or save the key in the app's **Keys** tab,
+  and run `ingest` again. Space-Track is the original source of CelesTrak's data.
+- **Manual import:** download any TLE file in a browser (for example CelesTrak's active list) and run
+  `python -m satplat.cli import-tle file.tle`, or use **Keys → Orbital elements → Import TLE file**.
+- **Proxy:** set `HTTPS_PROXY` / `HTTP_PROXY`; every request honours them.
+- Choose sources explicitly with `SATPLAT_ELEMENT_SOURCES=spacetrack,tleapi`.
+- **Web libraries without a CDN:** `python -m satplat.cli fetch-web-assets` downloads CesiumJS and satellite.js from
+  the npm registry into `web/vendor/`. The page uses local copies when present, otherwise the jsDelivr CDN.
 
 ## Security
 

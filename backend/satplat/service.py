@@ -77,8 +77,16 @@ class Platform:
 
     # ------------------------------------------------------------ elements
     def refresh_elements(self, force: bool = False) -> bool:
-        changed = self.store.refresh(force=force)
-        changed = self.gnss_store.refresh(force=force) or changed
+        from .element_sources import Wanted
+
+        wanted = Wanted(
+            norad_ids={s.norad_id for m in self.missions for s in m.satellites if s.norad_id},
+            names={n for m in self.missions for s in m.satellites for n in s.match},
+            prefixes={s.match_prefix for m in self.missions for s in m.satellites if s.match_prefix},
+        )
+        creds = lambda: self.vault.get("spacetrack")  # noqa: E731
+        changed = self.store.refresh(force=force, wanted=wanted, creds_provider=creds)
+        changed = self.gnss_store.refresh(force=force, creds_provider=creds) or changed
         if changed:
             self._rebuild()
         return changed
@@ -121,6 +129,26 @@ class Platform:
         with self._lock:
             self.resolved, self.unresolved = resolved, missing
             self._prop, self._row, self._specular = prop, {a: i for i, a in enumerate(ids)}, spec
+
+    def import_tle(self, text: str) -> int:
+        """Merge a user-supplied TLE file (e.g. downloaded in a browser) into data/extra.tle."""
+        from .elements import parse_tle_text
+
+        new = parse_tle_text(text)
+        if not new:
+            raise ValueError("no valid TLEs found (need name line + lines 1 and 2, with valid checksums)")
+        extra = self.data_dir / "extra.tle"
+        old = {t.norad_id: t for t in parse_tle_text(extra.read_text())} if extra.exists() else {}
+        for t in new:
+            if t.norad_id not in old or t.epoch >= old[t.norad_id].epoch:
+                old[t.norad_id] = t
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        extra.write_text("".join(f"{t.name}\n{t.line1}\n{t.line2}\n" for t in old.values()))
+        self.store.load_extra()
+        if self.store.source == "none":
+            self.store.source = "manual import"
+        self._rebuild()
+        return len(new)
 
     # ------------------------------------------------------------ catalogue
     def list_satellites(self, categories: Optional[Iterable[str]] = None, q: str = "") -> list[dict]:

@@ -47,7 +47,7 @@ async def lifespan(_app: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="EO Satellite Platform", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="EO Satellite Platform", version="0.6.0", lifespan=lifespan)
 api = FastAPI(title="EO Satellite Platform API", version="0.2.0")
 
 
@@ -144,9 +144,23 @@ def meta():
     return platform.meta()
 
 
+class TleBody(BaseModel):
+    text: str = Field(min_length=10, max_length=30_000_000)
+
+
+@api.post("/admin/import-tle", dependencies=[Depends(require_token)])
+def import_tle(b: TleBody):
+    try:
+        n = platform.import_tle(b.text)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {"imported": n, "tracked": len(platform._row), **platform.meta()["elements"]}
+
+
 @api.post("/admin/refresh", dependencies=[Depends(require_token)])
 def refresh(force: bool = False):
-    return {"updated": platform.refresh_elements(force=force), **platform.meta()["elements"]}
+    updated = platform.refresh_elements(force=force)
+    return {"updated": updated, "tracked": len(platform._row), **platform.meta()["elements"]}
 
 
 api.include_router(build_router(platform))

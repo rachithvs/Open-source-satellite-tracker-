@@ -4,10 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EO Satellite Planner</title>
-<script>window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/";</script>
-<script src="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Cesium.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Widgets/widgets.css">
-<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<!-- Local copies first (python -m satplat.cli fetch-web-assets), CDN as fallback -->
+<script>window.CESIUM_BASE_URL = "vendor/cesium/";</script>
+<script src="vendor/cesium/Cesium.js"></script>
+<script>
+  if (!window.Cesium) {
+    window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/";
+    document.write('<script src="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Cesium.js"><\/script>');
+  }
+  document.write('<link rel="stylesheet" href="' + window.CESIUM_BASE_URL + 'Widgets/widgets.css">');
+</script>
+<script src="vendor/satellite.min.js"></script>
+<script>
+  if (!window.satellite) document.write('<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"><\/script>');
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="styles.css">
