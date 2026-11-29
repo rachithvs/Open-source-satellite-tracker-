@@ -45,9 +45,14 @@ window.PassesUI = (() => {
           <label>Sun above (°)<input name="sun" type="number" value="10" min="-18" max="60" step="1"></label>
           <label title="How far from the nadir track still counts for altimeters and lidar">Altimetry tolerance (km)<input name="nadir" type="number" value="10" min="1" max="500" step="1"></label>
         </div>
+        ${opt.getAOI ? `<label class="pp-check"><input type="checkbox" name="useaoi"> Use the drawn area of interest instead of the point</label>` : ""}
         <label class="pp-check"><input type="checkbox" name="usable" checked> Hide unusable (e.g. optical at night)</label>
         <label class="pp-check"><input type="checkbox" name="tasking" checked> Include agile satellites (possible if tasked)</label>
         <button type="submit" class="primary">Find passes</button>
+        ${opt.computeBatch ? `<details class="pp-batch"><summary>Batch: many points from a CSV or GeoJSON file</summary>
+          <p class="muted" style="margin:0;font-size:12px">CSV with lat, lon and optional name columns, or a GeoJSON file of Point features. Up to 500 points; uses the window and categories above.</p>
+          <input type="file" name="batchfile" accept=".csv,.geojson,.json,text/csv,application/json">
+          <button type="button" class="pp-batch-run" disabled>Run batch</button><span class="muted pp-batch-msg"></span></details>` : ""}
       </form>
       <div class="pp-out"></div>`;
     const form = root.querySelector("form"), out = root.querySelector(".pp-out");
@@ -77,7 +82,9 @@ window.PassesUI = (() => {
         days = (end - start) / 864e5;
         if (!(days > 0 && days <= 31)) { out.innerHTML = `<p class="pp-err">Custom range must be between 1 hour and 31 days.</p>`; return; }
       }
-      const q = { lat, lon, start: start.toISOString(), days, categories: cats,
+      const aoi = f("useaoi") && f("useaoi").checked && opt.getAOI ? opt.getAOI() : null;
+      if (f("useaoi") && f("useaoi").checked && !aoi) { out.innerHTML = `<p class="pp-err">Draw an area on the globe first (Draw area in the top bar).</p>`; return; }
+      const q = { lat, lon, geometry: aoi, start: start.toISOString(), days, categories: cats,
         min_elevation_deg: +f("minel").value || 0, sun_min_deg: +f("sun").value,
         usable_only: f("usable").checked, include_tasking: f("tasking").checked, footprints: true,
         nadir_tolerance_km: +f("nadir").value || null };
@@ -87,6 +94,40 @@ window.PassesUI = (() => {
       catch (err) { out.innerHTML = `<p class="pp-err">Could not compute passes: ${esc(err.message)}</p>`; }
       finally { form.querySelector("button[type=submit]").disabled = false; }
     });
+
+    // ---------------------------------------------------------------- batch points
+    let batchPoints = null;
+    const bf = form.querySelector("input[name=batchfile]");
+    if (bf) {
+      bf.addEventListener("change", async () => {
+        const file = bf.files[0], msg = form.querySelector(".pp-batch-msg"), run = form.querySelector(".pp-batch-run");
+        batchPoints = null; run.disabled = true;
+        if (!file) return;
+        try { batchPoints = parsePoints(await file.text(), file.name); msg.textContent = `${batchPoints.length} points read`; run.disabled = !batchPoints.length; }
+        catch (err) { msg.textContent = err.message; }
+      });
+      form.querySelector(".pp-batch-run").addEventListener("click", async () => {
+        const cats = [...form.querySelectorAll("input[name=cat]:checked")].map(i => i.value);
+        const days = f("window").value === "custom" ? 3 : Math.min(15, parseFloat(f("window").value));
+        out.innerHTML = `<p class="muted">Computing ${batchPoints.length} points over ${days} days...</p>`;
+        try { renderBatch(await opt.computeBatch({ points: batchPoints, days, categories: cats, start: new Date().toISOString(),
+          usable_only: f("usable").checked, include_tasking: f("tasking").checked, nadir_tolerance_km: +f("nadir").value || null })); }
+        catch (err) { out.innerHTML = `<p class="pp-err">Batch failed: ${esc(err.message)}</p>`; }
+      });
+    }
+    function renderBatch(b) {
+      out.innerHTML = `<div class="pp-sum"><strong>${b.count}</strong> opportunities for ${b.points.length} points in ${b.compute_seconds} s</div>
+        <div class="pp-row pp-tools"><span class="grow"></span><button type="button" data-bexport="1">${opt.canDownload ? "Download" : "Copy"} CSV</button></div>
+        <div class="pp-tbl"><table><thead><tr><th>Point</th><th class="num">Opps</th><th>Next by category</th></tr></thead><tbody>
+        ${b.points.map(p => `<tr><td>${esc(p.name)}<br><small class="muted">${(+p.lat).toFixed(3)}, ${(+p.lon).toFixed(3)}</small></td>
+          <td class="num">${p.error ? "–" : p.count}</td><td>${p.error ? `<span class="pp-err">${esc(p.error)}</span>` : Object.entries(p.next_by_category || {}).map(([c, t]) =>
+          `<span class="badge" style="border-color:${colors[c]}">${esc(labels[c])} ${esc(fmtLocal(t))}</span>`).join("") || "none"}</td></tr>`).join("")}</tbody></table></div>`;
+      out.querySelector("[data-bexport]").onclick = async ev => {
+        const text = toCSV(b.rows, ["point", "point_lat", "point_lon", ...COLS]);
+        if (opt.canDownload) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = "batch_passes.csv"; a.click(); }
+        else { try { await navigator.clipboard.writeText(text); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy blocked"; } }
+      };
+    }
 
     const allRows = () => Object.values(result.groups).flat();
     const key = r => `${r.asset_id}|${r.t_tca}`;
@@ -134,7 +175,7 @@ window.PassesUI = (() => {
           ${groups[c].slice().sort(SORTS[sort]).map(r => `<tr data-key="${esc(key(r))}" class="${activeKey === key(r) ? "on" : ""} ${r.usable ? "" : "dim"}">
             <td>${esc(r.name)}<br><small class="muted">${esc(r.mode)}${r.resolution_m ? ` · ${r.resolution_m >= 1000 ? (r.resolution_m / 1000) + " km" : r.resolution_m + " m"}` : ""}${r.tasking ? " · if tasked" : ""}${r.marginal ? " · swath edge" : ""}</small></td>
             <td title="${esc(fmtUTC(r.t_tca))}">${esc(fmtLocal(r.t_tca))}${r.duration_s && r.method !== "geostationary" ? `<br><small class="muted">${Math.round(r.duration_s / 60)} min visible</small>` : ""}</td>
-            <td>${esc(r.direction === "n/a" ? "continuous" : r.direction === "ascending" ? "Asc." : "Desc.")}<br><small class="muted">${r.method === "geostationary" ? "" : `${Math.round(r.cross_track_km)} km ${esc(r.side)}${r.incidence_deg != null ? ` · ${Math.round(r.incidence_deg)}° inc.` : ""}`}</small></td>
+            <td>${esc(r.direction === "n/a" ? "continuous" : r.direction === "ascending" ? "Asc." : "Desc.")}<br><small class="muted">${r.method === "geostationary" ? "" : `${Math.round(r.cross_track_km)} km ${esc(r.side)}${r.incidence_deg != null ? ` · ${Math.round(r.incidence_deg)}° inc.` : ""}`}${r.aoi_coverage != null ? ` · ${Math.round(r.aoi_coverage * 100)}% of area` : ""}${r.prn ? ` · ${esc(r.prn)}` : ""}${r.method === "acquisition_plan" ? " · planned" : ""}</small></td>
             <td class="num">${Math.round(r.max_elevation_deg)}°</td></tr>
             ${r.usable ? "" : `<tr class="dim note"><td colspan="4"><small>${esc(r.reason)}</small></td></tr>`}
             ${activeKey === key(r) && opt.onFindData ? `<tr class="note"><td colspan="4"><button type="button" class="pp-find" data-find="${esc(key(r))}">Find data from ${esc(r.name)} near this date</button></td></tr>` : ""}`).join("")}
@@ -177,13 +218,32 @@ window.PassesUI = (() => {
 
   const COLS = ["category", "name", "mission", "mode", "method", "t_tca", "t_aos", "t_los", "duration_s", "max_elevation_deg", "min_range_km",
     "cross_track_km", "side", "direction", "incidence_deg", "sun_elevation_deg", "usable", "marginal", "tasking", "reason", "resolution_m", "access_class", "elements_epoch"];
-  function toCSV(rows) {
+  function toCSV(rows, cols = COLS) {
     const cell = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    return [COLS.join(","), ...rows.map(r => COLS.map(c => cell(r[c])).join(","))].join("\n");
+    return [cols.join(","), ...rows.map(r => cols.map(c => cell(r[c])).join(","))].join("\n");
+  }
+  function parsePoints(text, name) {
+    let pts = [];
+    if (/\.(geo)?json$/i.test(name) || text.trim().startsWith("{")) {
+      const j = JSON.parse(text);
+      const feats = j.type === "FeatureCollection" ? j.features : j.type === "Feature" ? [j] : [];
+      pts = feats.filter(f => f.geometry && f.geometry.type === "Point").map((f, i) => ({ lon: +f.geometry.coordinates[0], lat: +f.geometry.coordinates[1],
+        name: (f.properties && (f.properties.name || f.properties.Name || f.properties.id)) || `point ${i + 1}` }));
+    } else {
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      const head = lines[0].split(",").map(h => h.trim().toLowerCase().replace(/"/g, ""));
+      const li = head.findIndex(h => ["lat", "latitude", "y"].includes(h)), lo = head.findIndex(h => ["lon", "lng", "long", "longitude", "x"].includes(h));
+      const ni = head.findIndex(h => ["name", "id", "site", "label"].includes(h));
+      if (li < 0 || lo < 0) throw new Error("CSV needs lat and lon columns");
+      pts = lines.slice(1).map((l, i) => { const c = l.split(",").map(x => x.trim().replace(/^"|"$/g, "")); return { lat: +c[li], lon: +c[lo], name: ni >= 0 ? c[ni] : `point ${i + 1}` }; });
+    }
+    pts = pts.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+    if (pts.length > 500) throw new Error(`${pts.length} points; the limit is 500`);
+    return pts;
   }
   function stripFootprints(res) {
     const g = Object.fromEntries(Object.entries(res.groups).map(([k, v]) => [k, v.map(({ footprint, ...r }) => r)]));
     return { ...res, groups: g };
   }
-  return { mount, toCSV };
+  return { mount, toCSV, parsePoints };
 })();

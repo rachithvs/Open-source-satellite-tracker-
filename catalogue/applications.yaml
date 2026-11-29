@@ -1,0 +1,80 @@
+# Mission-planner presets. Categories are in priority order. Every field can be overridden per request.
+# revisit_days: how often the application needs an observation; max_resolution_m: coarsest useful pixel.
+flood:
+  label: Flood monitoring
+  categories: [sar, optical, gnss_r]
+  max_resolution_m: 30
+  revisit_days: 1
+  all_weather: true
+  note: Floods come with clouds; SAR sees through them day and night.
+agriculture:
+  label: Agricultural monitoring
+  categories: [optical, sar, hyperspectral]
+  max_resolution_m: 30
+  revisit_days: 5
+  all_weather: false
+soil_moisture:
+  label: Soil moisture estimation
+  categories: [microwave, sar, gnss_r]
+  max_resolution_m: 40000
+  revisit_days: 3
+  all_weather: true
+glacier_snow:
+  label: Glacier and snow monitoring
+  categories: [optical, sar, altimetry]
+  max_resolution_m: 30
+  revisit_days: 12
+  all_weather: false
+glof:
+  label: GLOF early warning
+  categories: [sar, optical, altimetry]
+  max_resolution_m: 30
+  revisit_days: 6
+  all_weather: true
+  note: Glacial lakes sit in cloudy, steep terrain; combine SAR for frequency with optical for lake outlines.
+reservoir:
+  label: Reservoir monitoring
+  categories: [altimetry, sar, optical]
+  max_resolution_m: 100
+  revisit_days: 10
+  all_weather: false
+  nadir_tolerance_km: 5
+oceanography:
+  label: Oceanography
+  categories: [altimetry, other, microwave, optical]
+  max_resolution_m: 5000
+  revisit_days: 3
+  all_weather: false
+inland_water:
+  label: Inland water mapping
+  categories: [altimetry, sar, optical]
+  max_resolution_m: 100
+  revisit_days: 10
+  all_weather: false
+  nadir_tolerance_km: 5
+forest:
+  label: Forest monitoring
+  categories: [sar, optical, hyperspectral, other]
+  max_resolution_m: 30
+  revisit_days: 16
+  all_weather: false
+disaster:
+  label: Disaster response
+  categories: [sar, optical]
+  max_resolution_m: 10
+  revisit_days: 1
+  all_weather: true
+  tasking_ok: true
+urban:
+  label: Urban expansion monitoring
+  categories: [optical, sar]
+  max_resolution_m: 10
+  revisit_days: 30
+  all_weather: false
+  tasking_ok: true
+custom:
+  label: Custom requirements
+  categories: [optical, sar, altimetry, hyperspectral, gnss_r, microwave, atmospheric, other]
+  max_resolution_m: 1000
+  revisit_days: 7
+  all_weather: false

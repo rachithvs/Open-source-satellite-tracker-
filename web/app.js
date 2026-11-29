@@ -123,10 +123,12 @@ function drawTrack(s) {
       width: 1, material: s.color.withAlpha(0.45), arcType: Cesium.ArcType.NONE } }));
   }
   state.tracks[s.id] = { ents, at: centre.getTime() };
+  document.dispatchEvent(new CustomEvent("track-drawn", { detail: s }));
 }
 function removeTrack(id) {
   for (const e of state.tracks[id]?.ents || []) viewer.entities.remove(e);
   delete state.tracks[id];
+  document.dispatchEvent(new CustomEvent("track-removed", { detail: id }));
 }
 // keep tracks centred on the clock as time moves
 setInterval(() => {
@@ -193,6 +195,7 @@ async function showDetail(id) {
     ${m.data.products.length ? `<p class="muted">Products: ${m.data.products.map(p => esc(`${p.short_name} (${p.level || ""} ${p.format || ""})`)).join(", ")}</p>` : ""}
     ${m.acquisition_plans ? `<p><a href="${esc(m.acquisition_plans)}" target="_blank" rel="noopener">Official acquisition plans</a></p>` : ""}
     ${m.website ? `<p><a href="${esc(m.website)}" target="_blank" rel="noopener">Mission website</a></p>` : ""}`;
+  document.dispatchEvent(new CustomEvent("detail-shown", { detail: id }));
 }
 
 function orbitSummary(line2) {
@@ -241,6 +244,7 @@ $("clear-sel").addEventListener("click", () => { [...state.selected].forEach(rem
 // ------------------------------------------------------------------ globe clicks: satellites or target location
 const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
 handler.setInputAction(click => {
+  if (state.drawing) return; // aoi.js owns clicks while an area is being drawn
   const picked = viewer.scene.pick(click.position);
   if (picked && typeof picked.id === "string" && state.byId[picked.id]) { select(picked.id, false); return; }
   const cart = viewer.camera.pickEllipsoid(click.position, viewer.scene.globe.ellipsoid);

@@ -97,3 +97,9 @@ details.key input { background: #0d1c24; border: 1px solid var(--line); border-r
 .pp-find { margin-top: 2px; }
 @media (prefers-reduced-motion: reduce) { .bar span { transition: none; } }
 #data-form .pp-cats{max-height:190px;overflow:auto}
+
+/* Phase 4: AOI tools */
+.aoi-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.aoi-tools button, .aoi-tools select, .aoi-tools input { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+.aoi-tools #aoi-status { font-size: 12px; max-width: 220px; }
+.file-btn { background: #173341; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 13px; }

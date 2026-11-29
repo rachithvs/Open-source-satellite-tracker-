@@ -89,7 +89,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
 <body>
 <header class="top">
   <div class="brand">EO Satellite Planner</div>
-  <div class="phase">Preview · Phase 2: pass predictor</div>
+  <div class="phase">Preview · Phase 4: mission planner</div>
   <div class="grow"></div>
   <input id="q" type="search" placeholder="Find a satellite or mission" autocomplete="off">
   <button id="open-tle" type="button">Load live orbital elements</button>
@@ -112,9 +112,15 @@ td.num,th.num{text-align:right;white-space:nowrap}
   <aside class="panel">
     <div class="tabs" role="tablist">
       <button type="button" role="tab" aria-selected="false" data-tab="details">Details</button>
-      <button type="button" role="tab" aria-selected="true" data-tab="passes">Pass predictor</button>
+      <button type="button" role="tab" aria-selected="true" data-tab="passes">Passes</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="planner">Planner</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="data">Data</button>
     </div>
     <div id="passes-root"></div>
+    <div id="planner-root" hidden></div>
+    <div id="data-root" hidden><h2>Data search and downloads</h2>
+      <p>In the full app this tab searches NASA CMR, Copernicus Data Space, Planetary Computer and ISRO Bhoonidhi for products over your target, then downloads them with resumable multi-connection transfers using the API keys you save (encrypted on your server).</p>
+      <p class="muted">This preview page cannot reach those services: hosted previews may not call external APIs. Run the app locally to use it.</p></div>
     <div id="detail" hidden>
     <h2>Select a satellite</h2>
     <p class="muted">Click a satellite on the globe or in the list for its orbit, sensors and data links. Shift-click to overlay several ground tracks. Drag the globe to rotate it.</p>
@@ -144,6 +150,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
 
 <script>/*__PASS_ENGINE__*/</script>
 <script>/*__PASSES_UI__*/</script>
+<script>/*__PLANNER_UI__*/</script>
 <script>
 {
 const SATS = /*__CATALOGUE__*/[];
@@ -286,7 +293,7 @@ function renderList() {
 }
 function showTab(name) {
   document.querySelectorAll(".tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-  $("detail").hidden = name !== "details"; $("passes-root").hidden = name !== "passes";
+  $("detail").hidden = name !== "details"; for (const t of ["passes", "planner", "data"]) $(t + "-root").hidden = name !== t;
 }
 document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
 function select(id, additive, quiet) {
@@ -393,6 +400,19 @@ const passMap = {
   },
 };
 const passes = PassesUI.mount({ root: $("passes-root"), map: passMap, canDownload: false, colors: COLOR, labels: LABEL,
+  computeBatch: async b => {
+    if (b.points.length > 50) throw new Error("the preview handles up to 50 points; the app handles 500");
+    const t0 = performance.now(), points = [], rows = [];
+    for (const p of b.points) {
+      if (!(p.lat >= -90 && p.lat <= 90 && p.lon >= -180 && p.lon <= 180)) { points.push({ ...p, error: "invalid coordinates" }); continue; }
+      const r = await PassEngine.compute({ sats: engineSats, pos, q: { ...b, lat: p.lat, lon: p.lon, min_elevation_deg: 0, sun_min_deg: 10, footprints: false } });
+      const evs = Object.values(r.groups).flat().sort((x, y) => x.t_tca.localeCompare(y.t_tca)), nb = {};
+      for (const e of evs) if (!nb[e.category]) nb[e.category] = e.t_tca;
+      points.push({ ...p, count: evs.length, next_by_category: nb });
+      rows.push(...evs.map(e => ({ ...e, point: p.name, point_lat: p.lat, point_lon: p.lon })));
+    }
+    return { points, rows, count: rows.length, compute_seconds: +((performance.now() - t0) / 1000).toFixed(2) };
+  },
   compute: async q => {
     state.target = { lat: q.lat, lon: q.lon };
     layout.geo.projection.rotation = { lon: q.lon, lat: Math.max(-60, Math.min(60, q.lat)) }; layout.uirevision = "t" + q.lat + q.lon;
@@ -403,6 +423,37 @@ const passes = PassesUI.mount({ root: $("passes-root"), map: passMap, canDownloa
     return res;
   } });
 passes.setTarget({ lat: 12.9716, lon: 77.5946 });
+if (!state.target) state.target = { lat: 12.9716, lon: 77.5946 };
+
+// batch points and planner run in the browser here (the app runs them on the server)
+const PRESETS = /*__PRESETS__*/{};
+const engineSource = () => { const n = Object.keys(live).length; return n ? `${n} live element sets + illustrative orbits` : "illustrative orbits"; };
+passes.computeBatchHook = null;
+const planner = PlannerUI.mount({ root: $("planner-root"), colors: COLOR, labels: LABEL, presets: async () => PRESETS,
+  getGeometry: () => state.target ? { type: "Point", coordinates: [state.target.lon, state.target.lat] } : null,
+  compute: async body => {
+    const [lon, lat] = body.geometry.coordinates;
+    const q = { lat, lon, start: body.start, days: body.days, categories: body.categories, min_elevation_deg: 0, sun_min_deg: 10,
+      usable_only: true, include_tasking: true, footprints: false, nadir_tolerance_km: PRESETS[body.application].nadir_tolerance_km || null };
+    const res = await PassEngine.compute({ sats: engineSats, pos, q, source: engineSource() });
+    const byM = {};
+    for (const rows of Object.values(res.groups)) for (const r of rows) { const mid = byId[r.asset_id].mission_id; (byM[mid] = byM[mid] || []).push(r); }
+    const missions = {};
+    for (const s of engineSats) if (body.categories.includes(s.category) && !missions[s.mission_id])
+      missions[s.mission_id] = { name: s.mission, agency: s.agency, category: s.category, resolution_m: s.mode.resolution_m, day_night: s.mode.day_night,
+        access_class: s.access_class, tasking: s.mode.model === "tasking", portals: s.portals };
+    const startMs = Date.parse(body.start), endMs = startMs + body.days * 864e5;
+    const ranked = PlannerUI.rankLocal(missions, byM, { ...PRESETS[body.application], ...body }, startMs, endMs);
+    const top = ranked.filter(r => r.score >= 50).slice(0, 5).map(r => r.mission_id);
+    const t = top.flatMap(m => (byM[m] || []).map(e => Date.parse(e.t_tca))).sort((a, b) => a - b);
+    const ed = [startMs, ...t, endMs], gaps = ed.slice(1).map((x, i) => (x - ed[i]) / 864e5);
+    const ill = engineSats.filter(s => body.categories.includes(s.category) && !live[s.id]).length;
+    return { requirements: { ...PRESETS[body.application], ...body, label: PRESETS[body.application].label }, ranked,
+      combined_top: top.length && t.length ? { missions: top, opportunities: t.length, mean_gap_days: +(body.days / t.length).toFixed(2), max_gap_days: +Math.max(...gaps).toFixed(2) } : null,
+      warnings: [...(ill ? [`${ill} satellites use illustrative orbits; rankings are examples until you load live elements.`] : []), ...res.warnings],
+      compute_seconds: res.compute_seconds, query: { days: body.days } };
+  } });
+document.querySelector(".tabs").addEventListener("click", () => planner.refreshWhere());
 
 renderCats(); renderList(); draw();
 $("status").textContent = `${SATS.length} satellites in ${new Set(SATS.map(s => s.mission_id)).size} missions · catalogue specs approximate until verified`;

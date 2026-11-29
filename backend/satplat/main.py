@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .api_data import build_router, require_token
+from .api_plan import build_router as build_plan_router
 from .service import Platform
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,7 +47,7 @@ async def lifespan(_app: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="EO Satellite Platform", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="EO Satellite Platform", version="0.4.0", lifespan=lifespan)
 api = FastAPI(title="EO Satellite Platform API", version="0.2.0")
 
 
@@ -82,8 +83,9 @@ def elements_bundle(category: Optional[str] = None):
 
 
 class PassRequest(BaseModel):
-    lat: float = Field(ge=-90, le=90)
-    lon: float = Field(ge=-180, le=180)
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lon: Optional[float] = Field(None, ge=-180, le=180)
+    geometry: Optional[dict] = None  # GeoJSON Point or Polygon (AOI); overrides lat/lon
     start: Optional[datetime] = None
     days: float = Field(7, gt=0, le=31)
     categories: Optional[list[str]] = None
@@ -99,11 +101,14 @@ class PassRequest(BaseModel):
 
 @api.post("/passes")
 def passes(req: PassRequest, format: str = Query("json", pattern="^(json|csv)$")):
-    result = platform.passes(
-        req.lat, req.lon, req.start, req.days, req.categories, req.satellites, req.all_modes,
-        req.min_elevation_deg, req.sun_min_deg, req.usable_only, req.include_tasking,
-        req.footprints and format == "json", req.nadir_tolerance_km,
-    )
+    try:
+        result = platform.passes(
+            req.lat, req.lon, req.start, req.days, req.categories, req.satellites, req.all_modes,
+            req.min_elevation_deg, req.sun_min_deg, req.usable_only, req.include_tasking,
+            req.footprints and format == "json", req.nadir_tolerance_km, req.geometry,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
     if format == "csv":
         return PlainTextResponse(platform.passes_csv(result), media_type="text/csv",
                                  headers={"Content-Disposition": "attachment; filename=passes.csv"})
@@ -145,5 +150,6 @@ def refresh(force: bool = False):
 
 
 api.include_router(build_router(platform))
+api.include_router(build_plan_router(platform))
 app.mount("/api/v1", api)
 app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

@@ -43,3 +43,20 @@ label.pp-check{display:flex!important;gap:8px;align-items:center;color:var(--ink
 .pp-tools{align-items:center}
 .pp-tools button{min-height:30px;padding:3px 10px}
 .pp-tbl td:nth-child(2){white-space:nowrap}
+/* planner */
+.plan-combo{background:#14283a;border:1px solid #2b4c66;border-radius:6px;padding:8px 10px;font-size:13px}
+.plan-list{margin:0;padding-left:22px;display:grid;gap:10px}
+.plan-list li{padding-left:2px}
+.plan-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.plan-head .sw{width:10px;height:10px;border-radius:50%}
+.plan-head .grow{flex:1}
+.plan-score{font:800 18px Overpass,sans-serif}
+.plan-bar{display:flex;height:7px;background:#173341;border-radius:4px;overflow:hidden;margin:5px 0}
+.plan-bar span{display:block;height:100%}
+.pb-revisit{background:#d6127e}.pb-resolution{background:#4ea8de}.pb-category{background:#c77dff}.pb-weather{background:#56cfe1}.pb-access{background:#a7c957}
+.plan-meta{font-size:12px}
+.plan-list details summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.plan-list details ul{margin:4px 0;padding-left:18px;font-size:13px}
+/* batch */
+.pp-batch{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:6px}
+.pp-batch input[type=file]{font-size:13px}

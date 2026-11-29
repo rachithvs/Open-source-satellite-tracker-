@@ -89,7 +89,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
 .tabs button[aria-selected=true]{background:#173341;border-color:var(--line);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
 .pp-form{display:grid;gap:10px}
 .pp-form label{display:grid;gap:3px;font-size:13px;color:var(--muted)}
-.pp-form input[type=number],.pp-form input[type=datetime-local],.pp-form select{background:#0a171e;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:16px;color:var(--ink);width:100%}
+.pp-form input[type=number],.pp-form input[type=datetime-local],.pp-form input[type=date],.pp-form input[type=text],.pp-form input[type=password],.pp-form select{color-scheme:dark;background:#0a171e;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:16px;color:var(--ink);width:100%}
 .pp-row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
 .pp-row>label{flex:1 1 120px}
 .pp-row .grow{flex:1}
@@ -128,13 +128,30 @@ label.pp-check{display:flex!important;gap:8px;align-items:center;color:var(--ink
 .pp-tools{align-items:center}
 .pp-tools button{min-height:30px;padding:3px 10px}
 .pp-tbl td:nth-child(2){white-space:nowrap}
+/* planner */
+.plan-combo{background:#14283a;border:1px solid #2b4c66;border-radius:6px;padding:8px 10px;font-size:13px}
+.plan-list{margin:0;padding-left:22px;display:grid;gap:10px}
+.plan-list li{padding-left:2px}
+.plan-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.plan-head .sw{width:10px;height:10px;border-radius:50%}
+.plan-head .grow{flex:1}
+.plan-score{font:800 18px Overpass,sans-serif}
+.plan-bar{display:flex;height:7px;background:#173341;border-radius:4px;overflow:hidden;margin:5px 0}
+.plan-bar span{display:block;height:100%}
+.pb-revisit{background:#d6127e}.pb-resolution{background:#4ea8de}.pb-category{background:#c77dff}.pb-weather{background:#56cfe1}.pb-access{background:#a7c957}
+.plan-meta{font-size:12px}
+.plan-list details summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.plan-list details ul{margin:4px 0;padding-left:18px;font-size:13px}
+/* batch */
+.pp-batch{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:6px}
+.pp-batch input[type=file]{font-size:13px}
 
 </style>
 </head>
 <body>
 <header class="top">
   <div class="brand">EO Satellite Planner</div>
-  <div class="phase">Preview · Phase 2: pass predictor</div>
+  <div class="phase">Preview · Phase 4: mission planner</div>
   <div class="grow"></div>
   <input id="q" type="search" placeholder="Find a satellite or mission" autocomplete="off">
   <button id="open-tle" type="button">Load live orbital elements</button>
@@ -157,9 +174,15 @@ label.pp-check{display:flex!important;gap:8px;align-items:center;color:var(--ink
   <aside class="panel">
     <div class="tabs" role="tablist">
       <button type="button" role="tab" aria-selected="false" data-tab="details">Details</button>
-      <button type="button" role="tab" aria-selected="true" data-tab="passes">Pass predictor</button>
+      <button type="button" role="tab" aria-selected="true" data-tab="passes">Passes</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="planner">Planner</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="data">Data</button>
     </div>
     <div id="passes-root"></div>
+    <div id="planner-root" hidden></div>
+    <div id="data-root" hidden><h2>Data search and downloads</h2>
+      <p>In the full app this tab searches NASA CMR, Copernicus Data Space, Planetary Computer and ISRO Bhoonidhi for products over your target, then downloads them with resumable multi-connection transfers using the API keys you save (encrypted on your server).</p>
+      <p class="muted">This preview page cannot reach those services: hosted previews may not call external APIs. Run the app locally to use it.</p></div>
     <div id="detail" hidden>
     <h2>Select a satellite</h2>
     <p class="muted">Click a satellite on the globe or in the list for its orbit, sensors and data links. Shift-click to overlay several ground tracks. Drag the globe to rotate it.</p>
@@ -408,9 +431,14 @@ window.PassesUI = (() => {
           <label>Sun above (°)<input name="sun" type="number" value="10" min="-18" max="60" step="1"></label>
           <label title="How far from the nadir track still counts for altimeters and lidar">Altimetry tolerance (km)<input name="nadir" type="number" value="10" min="1" max="500" step="1"></label>
         </div>
+        ${opt.getAOI ? `<label class="pp-check"><input type="checkbox" name="useaoi"> Use the drawn area of interest instead of the point</label>` : ""}
         <label class="pp-check"><input type="checkbox" name="usable" checked> Hide unusable (e.g. optical at night)</label>
         <label class="pp-check"><input type="checkbox" name="tasking" checked> Include agile satellites (possible if tasked)</label>
         <button type="submit" class="primary">Find passes</button>
+        ${opt.computeBatch ? `<details class="pp-batch"><summary>Batch: many points from a CSV or GeoJSON file</summary>
+          <p class="muted" style="margin:0;font-size:12px">CSV with lat, lon and optional name columns, or a GeoJSON file of Point features. Up to 500 points; uses the window and categories above.</p>
+          <input type="file" name="batchfile" accept=".csv,.geojson,.json,text/csv,application/json">
+          <button type="button" class="pp-batch-run" disabled>Run batch</button><span class="muted pp-batch-msg"></span></details>` : ""}
       </form>
       <div class="pp-out"></div>`;
     const form = root.querySelector("form"), out = root.querySelector(".pp-out");
@@ -440,7 +468,9 @@ window.PassesUI = (() => {
         days = (end - start) / 864e5;
         if (!(days > 0 && days <= 31)) { out.innerHTML = `<p class="pp-err">Custom range must be between 1 hour and 31 days.</p>`; return; }
       }
-      const q = { lat, lon, start: start.toISOString(), days, categories: cats,
+      const aoi = f("useaoi") && f("useaoi").checked && opt.getAOI ? opt.getAOI() : null;
+      if (f("useaoi") && f("useaoi").checked && !aoi) { out.innerHTML = `<p class="pp-err">Draw an area on the globe first (Draw area in the top bar).</p>`; return; }
+      const q = { lat, lon, geometry: aoi, start: start.toISOString(), days, categories: cats,
         min_elevation_deg: +f("minel").value || 0, sun_min_deg: +f("sun").value,
         usable_only: f("usable").checked, include_tasking: f("tasking").checked, footprints: true,
         nadir_tolerance_km: +f("nadir").value || null };
@@ -450,6 +480,40 @@ window.PassesUI = (() => {
       catch (err) { out.innerHTML = `<p class="pp-err">Could not compute passes: ${esc(err.message)}</p>`; }
       finally { form.querySelector("button[type=submit]").disabled = false; }
     });
+
+    // ---------------------------------------------------------------- batch points
+    let batchPoints = null;
+    const bf = form.querySelector("input[name=batchfile]");
+    if (bf) {
+      bf.addEventListener("change", async () => {
+        const file = bf.files[0], msg = form.querySelector(".pp-batch-msg"), run = form.querySelector(".pp-batch-run");
+        batchPoints = null; run.disabled = true;
+        if (!file) return;
+        try { batchPoints = parsePoints(await file.text(), file.name); msg.textContent = `${batchPoints.length} points read`; run.disabled = !batchPoints.length; }
+        catch (err) { msg.textContent = err.message; }
+      });
+      form.querySelector(".pp-batch-run").addEventListener("click", async () => {
+        const cats = [...form.querySelectorAll("input[name=cat]:checked")].map(i => i.value);
+        const days = f("window").value === "custom" ? 3 : Math.min(15, parseFloat(f("window").value));
+        out.innerHTML = `<p class="muted">Computing ${batchPoints.length} points over ${days} days...</p>`;
+        try { renderBatch(await opt.computeBatch({ points: batchPoints, days, categories: cats, start: new Date().toISOString(),
+          usable_only: f("usable").checked, include_tasking: f("tasking").checked, nadir_tolerance_km: +f("nadir").value || null })); }
+        catch (err) { out.innerHTML = `<p class="pp-err">Batch failed: ${esc(err.message)}</p>`; }
+      });
+    }
+    function renderBatch(b) {
+      out.innerHTML = `<div class="pp-sum"><strong>${b.count}</strong> opportunities for ${b.points.length} points in ${b.compute_seconds} s</div>
+        <div class="pp-row pp-tools"><span class="grow"></span><button type="button" data-bexport="1">${opt.canDownload ? "Download" : "Copy"} CSV</button></div>
+        <div class="pp-tbl"><table><thead><tr><th>Point</th><th class="num">Opps</th><th>Next by category</th></tr></thead><tbody>
+        ${b.points.map(p => `<tr><td>${esc(p.name)}<br><small class="muted">${(+p.lat).toFixed(3)}, ${(+p.lon).toFixed(3)}</small></td>
+          <td class="num">${p.error ? "–" : p.count}</td><td>${p.error ? `<span class="pp-err">${esc(p.error)}</span>` : Object.entries(p.next_by_category || {}).map(([c, t]) =>
+          `<span class="badge" style="border-color:${colors[c]}">${esc(labels[c])} ${esc(fmtLocal(t))}</span>`).join("") || "none"}</td></tr>`).join("")}</tbody></table></div>`;
+      out.querySelector("[data-bexport]").onclick = async ev => {
+        const text = toCSV(b.rows, ["point", "point_lat", "point_lon", ...COLS]);
+        if (opt.canDownload) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = "batch_passes.csv"; a.click(); }
+        else { try { await navigator.clipboard.writeText(text); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy blocked"; } }
+      };
+    }
 
     const allRows = () => Object.values(result.groups).flat();
     const key = r => `${r.asset_id}|${r.t_tca}`;
@@ -497,9 +561,10 @@ window.PassesUI = (() => {
           ${groups[c].slice().sort(SORTS[sort]).map(r => `<tr data-key="${esc(key(r))}" class="${activeKey === key(r) ? "on" : ""} ${r.usable ? "" : "dim"}">
             <td>${esc(r.name)}<br><small class="muted">${esc(r.mode)}${r.resolution_m ? ` · ${r.resolution_m >= 1000 ? (r.resolution_m / 1000) + " km" : r.resolution_m + " m"}` : ""}${r.tasking ? " · if tasked" : ""}${r.marginal ? " · swath edge" : ""}</small></td>
             <td title="${esc(fmtUTC(r.t_tca))}">${esc(fmtLocal(r.t_tca))}${r.duration_s && r.method !== "geostationary" ? `<br><small class="muted">${Math.round(r.duration_s / 60)} min visible</small>` : ""}</td>
-            <td>${esc(r.direction === "n/a" ? "continuous" : r.direction === "ascending" ? "Asc." : "Desc.")}<br><small class="muted">${r.method === "geostationary" ? "" : `${Math.round(r.cross_track_km)} km ${esc(r.side)}${r.incidence_deg != null ? ` · ${Math.round(r.incidence_deg)}° inc.` : ""}`}</small></td>
+            <td>${esc(r.direction === "n/a" ? "continuous" : r.direction === "ascending" ? "Asc." : "Desc.")}<br><small class="muted">${r.method === "geostationary" ? "" : `${Math.round(r.cross_track_km)} km ${esc(r.side)}${r.incidence_deg != null ? ` · ${Math.round(r.incidence_deg)}° inc.` : ""}`}${r.aoi_coverage != null ? ` · ${Math.round(r.aoi_coverage * 100)}% of area` : ""}${r.prn ? ` · ${esc(r.prn)}` : ""}${r.method === "acquisition_plan" ? " · planned" : ""}</small></td>
             <td class="num">${Math.round(r.max_elevation_deg)}°</td></tr>
-            ${r.usable ? "" : `<tr class="dim note"><td colspan="4"><small>${esc(r.reason)}</small></td></tr>`}`).join("")}
+            ${r.usable ? "" : `<tr class="dim note"><td colspan="4"><small>${esc(r.reason)}</small></td></tr>`}
+            ${activeKey === key(r) && opt.onFindData ? `<tr class="note"><td colspan="4"><button type="button" class="pp-find" data-find="${esc(key(r))}">Find data from ${esc(r.name)} near this date</button></td></tr>` : ""}`).join("")}
           </tbody></table></div>` : `<p class="muted">No opportunities in this window.</p>`}</details>`).join("")}
         <p class="muted pp-foot">Geometric predictions from orbital elements and approximate sensor geometry. A pass shows the satellite <em>can</em> see the point, not that the sensor was switched on; check official acquisition plans where available.</p>`;
       out.querySelector(".pp-sort").value = sort;
@@ -522,6 +587,8 @@ window.PassesUI = (() => {
         }
         return;
       }
+      const fd = e.target.closest("[data-find]");
+      if (fd) { const row = allRows().find(r => key(r) === fd.dataset.find); if (row) opt.onFindData(row); return; }
       const hit = e.target.closest("[data-key]");
       if (!hit) return;
       activeKey = hit.dataset.key;
@@ -537,15 +604,146 @@ window.PassesUI = (() => {
 
   const COLS = ["category", "name", "mission", "mode", "method", "t_tca", "t_aos", "t_los", "duration_s", "max_elevation_deg", "min_range_km",
     "cross_track_km", "side", "direction", "incidence_deg", "sun_elevation_deg", "usable", "marginal", "tasking", "reason", "resolution_m", "access_class", "elements_epoch"];
-  function toCSV(rows) {
+  function toCSV(rows, cols = COLS) {
     const cell = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    return [COLS.join(","), ...rows.map(r => COLS.map(c => cell(r[c])).join(","))].join("\n");
+    return [cols.join(","), ...rows.map(r => cols.map(c => cell(r[c])).join(","))].join("\n");
+  }
+  function parsePoints(text, name) {
+    let pts = [];
+    if (/\.(geo)?json$/i.test(name) || text.trim().startsWith("{")) {
+      const j = JSON.parse(text);
+      const feats = j.type === "FeatureCollection" ? j.features : j.type === "Feature" ? [j] : [];
+      pts = feats.filter(f => f.geometry && f.geometry.type === "Point").map((f, i) => ({ lon: +f.geometry.coordinates[0], lat: +f.geometry.coordinates[1],
+        name: (f.properties && (f.properties.name || f.properties.Name || f.properties.id)) || `point ${i + 1}` }));
+    } else {
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      const head = lines[0].split(",").map(h => h.trim().toLowerCase().replace(/"/g, ""));
+      const li = head.findIndex(h => ["lat", "latitude", "y"].includes(h)), lo = head.findIndex(h => ["lon", "lng", "long", "longitude", "x"].includes(h));
+      const ni = head.findIndex(h => ["name", "id", "site", "label"].includes(h));
+      if (li < 0 || lo < 0) throw new Error("CSV needs lat and lon columns");
+      pts = lines.slice(1).map((l, i) => { const c = l.split(",").map(x => x.trim().replace(/^"|"$/g, "")); return { lat: +c[li], lon: +c[lo], name: ni >= 0 ? c[ni] : `point ${i + 1}` }; });
+    }
+    pts = pts.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+    if (pts.length > 500) throw new Error(`${pts.length} points; the limit is 500`);
+    return pts;
   }
   function stripFootprints(res) {
     const g = Object.fromEntries(Object.entries(res.groups).map(([k, v]) => [k, v.map(({ footprint, ...r }) => r)]));
     return { ...res, groups: g };
   }
-  return { mount, toCSV };
+  return { mount, toCSV, parsePoints };
+})();
+</script>
+<script>/* Mission planner panel, shared by the app (server ranking) and the preview (in-browser ranking).
+   PlannerUI.mount({ root, presets: () => Promise<presets>, compute(body) -> Promise<plan>, colors, labels,
+                     getGeometry() -> GeoJSON|null, onShowPasses(missionId) })
+   PlannerUI.rankLocal(...) is a JavaScript port of backend/satplat/planner.py for the preview.          */
+window.PlannerUI = (() => {
+  const CATS = ["optical", "sar", "gnss_r", "altimetry", "hyperspectral", "atmospheric", "microwave", "other"];
+  const ALL_WEATHER = new Set(["sar", "microwave", "gnss_r", "altimetry"]);
+  const ACCESS = { open: 10, open_registration: 8, restricted: 3, commercial: 2 };
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = iso => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+
+  function rankLocal(missions, eventsByMission, req, startMs, endMs) {
+    const cats = req.categories, days = Math.max((endMs - startMs) / 864e5, 1e-6), out = [];
+    for (const [mid, m] of Object.entries(missions)) {
+      if (!cats.includes(m.category)) continue;
+      const evs = (eventsByMission[mid] || []).slice().sort((a, b) => a.t_tca.localeCompare(b.t_tca));
+      const t = evs.map(e => Date.parse(e.t_tca)), reasons = [];
+      let mean = null, max = null;
+      if (t.length) { const ed = [startMs, ...t, endMs]; const g = ed.slice(1).map((x, i) => (x - ed[i]) / 864e5); mean = days / t.length; max = Math.max(...g); }
+      const need = +req.revisit_days;
+      const sRev = t.length ? 40 * Math.min(1, need / Math.max(mean, 1e-6)) : 0;
+      reasons.push(t.length ? `${t.length} opportunities, one every ${mean.toFixed(1)} days on average (${mean <= need ? "meets" : "slower than"} the ${need}-day need; longest gap ${max.toFixed(1)} days)` : "no usable opportunity in the period");
+      const res = m.resolution_m, maxRes = +req.max_resolution_m;
+      const sRes = res ? (res <= maxRes ? 25 : 25 * Math.sqrt(maxRes / res)) : 10;
+      if (res) reasons.push(`${res} m resolution (${res <= maxRes ? "within" : "coarser than"} ${maxRes} m)`);
+      const sCat = 15 * (1 - cats.indexOf(m.category) / Math.max(cats.length, 1));
+      let sW = 10;
+      if (req.all_weather) { const aw = ALL_WEATHER.has(m.category) && m.day_night === "day_night"; sW = aw ? 10 : 3; reasons.push(aw ? "works through cloud and at night" : "needs clear daytime skies"); }
+      const sAcc = ACCESS[m.access_class] ?? 5;
+      reasons.push({ open: "open data", open_registration: "free with registration", restricted: "restricted access", commercial: "commercial licence" }[m.access_class] || "");
+      let score = sRev + sRes + sCat + sW + sAcc;
+      if (m.tasking && !req.tasking_ok) { score *= 0.6; reasons.push("acquires only on request (tasking)"); }
+      const cov = evs.map(e => e.aoi_coverage).filter(x => x != null);
+      out.push({ mission_id: mid, name: m.name, agency: m.agency, category: m.category, resolution_m: res, access_class: m.access_class, portals: m.portals || [],
+        score: +score.toFixed(1), opportunities: t.length, mean_revisit_days: mean && +mean.toFixed(2), max_gap_days: max && +max.toFixed(2),
+        next: evs[0] ? evs[0].t_tca : null, mean_aoi_coverage: cov.length ? +(cov.reduce((a, b) => a + b, 0) / cov.length).toFixed(2) : null,
+        reasons: reasons.filter(Boolean), parts: { revisit: +sRev.toFixed(1), resolution: +sRes.toFixed(1), category: +sCat.toFixed(1), weather: sW, access: sAcc } });
+    }
+    return out.sort((a, b) => b.score - a.score);
+  }
+
+  function mount(opt) {
+    const { root, colors, labels } = opt;
+    let presets = {}, plan = null;
+    root.innerHTML = `<p class="muted">Loading planner presets...</p>`;
+    opt.presets().then(p => { presets = p; renderForm("flood"); }).catch(e => { root.innerHTML = `<p class="pp-err">${esc(e.message)}</p>`; });
+
+    function renderForm(app) {
+      const p = presets[app];
+      const today = new Date().toISOString().slice(0, 10);
+      root.innerHTML = `
+        <form class="pp-form" id="plan-form">
+          <label>Application<select name="app">${Object.entries(presets).map(([k, v]) => `<option value="${esc(k)}" ${k === app ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select></label>
+          ${p.note ? `<p class="muted pp-hint" style="margin:0">${esc(p.note)}</p>` : ""}
+          <p class="muted pp-hint plan-where" style="margin:0"></p>
+          <div class="pp-row"><label>Start<input name="start" type="date" value="${today}"></label>
+            <label>Days<input name="days" type="number" min="1" max="60" value="30"></label></div>
+          <fieldset class="pp-cats"><legend>Categories (priority order from the preset)</legend>
+            ${CATS.map(c => `<label class="pp-chip"><input type="checkbox" name="cat" value="${c}" ${p.categories.includes(c) ? "checked" : ""}><span class="sw" style="background:${colors[c]}"></span>${esc(labels[c])}</label>`).join("")}</fieldset>
+          <div class="pp-row"><label>Coarsest useful pixel (m)<input name="res" type="number" min="1" value="${p.max_resolution_m}"></label>
+            <label>Needed revisit (days)<input name="rev" type="number" min="0.1" step="0.1" value="${p.revisit_days}"></label></div>
+          <label class="pp-check"><input type="checkbox" name="aw" ${p.all_weather ? "checked" : ""}> Must work through cloud and at night</label>
+          <label class="pp-check"><input type="checkbox" name="task" ${p.tasking_ok ? "checked" : ""}> Accept missions that acquire only on request</label>
+          <button class="primary" type="submit">Rank missions</button>
+        </form><div class="pp-out" id="plan-out"></div>`;
+      where();
+      const f = root.querySelector("#plan-form");
+      f.app.onchange = () => renderForm(f.app.value);
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const geometry = opt.getGeometry();
+        if (!geometry) { root.querySelector("#plan-out").innerHTML = `<p class="pp-err">Set a target or draw an area on the globe first.</p>`; return; }
+        const order = presets[f.app.value].categories;
+        const cats = [...f.querySelectorAll("input[name=cat]:checked")].map(i => i.value).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+        if (!cats.length) { root.querySelector("#plan-out").innerHTML = `<p class="pp-err">Pick at least one category.</p>`; return; }
+        const body = { application: f.app.value, geometry, start: new Date(f.start.value + "T00:00:00").toISOString(), days: +f.days.value,
+          categories: cats, max_resolution_m: +f.res.value, revisit_days: +f.rev.value, all_weather: f.aw.checked, tasking_ok: f.task.checked };
+        root.querySelector("#plan-out").innerHTML = `<p class="muted">Computing ${body.days} days of opportunities and ranking missions...</p>`;
+        f.querySelector("button[type=submit]").disabled = true;
+        try { plan = await opt.compute(body); renderPlan(); }
+        catch (err) { root.querySelector("#plan-out").innerHTML = `<p class="pp-err">${esc(err.message)}</p>`; }
+        finally { f.querySelector("button[type=submit]").disabled = false; }
+      };
+    }
+    function where() {
+      const el = root.querySelector(".plan-where"); if (!el) return;
+      const g = opt.getGeometry();
+      el.textContent = !g ? "Click the globe or draw an area to choose where." : g.type === "Polygon" ? `Area of interest: drawn polygon (${g.coordinates[0].length - 1} vertices).` : `Point: ${g.coordinates[1].toFixed(4)}°, ${g.coordinates[0].toFixed(4)}°.`;
+    }
+    function renderPlan() {
+      const out = root.querySelector("#plan-out"), r = plan.ranked, c = plan.combined_top;
+      out.innerHTML = `
+        <div class="pp-sum"><strong>${r.length}</strong> missions ranked for <strong>${esc(plan.requirements.label)}</strong> over ${plan.query.days} days
+          <br><span class="muted">Computed in ${plan.compute_seconds} s. Score out of 100: revisit 40, resolution 25, category 15, weather 10, access 10.</span></div>
+        ${c ? `<div class="plan-combo">Using the top ${c.missions.length} together: <strong>${c.opportunities}</strong> opportunities, one every <strong>${c.mean_gap_days}</strong> days, longest gap ${c.max_gap_days} days.</div>` : ""}
+        ${plan.warnings.length ? `<details class="pp-warn"><summary>${plan.warnings.length} warning(s)</summary><ul>${plan.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>` : ""}
+        <ol class="plan-list">${r.map(m => `<li>
+          <div class="plan-head"><span class="sw" style="background:${colors[m.category]}"></span><strong>${esc(m.name)}</strong><span class="muted">${esc(labels[m.category])} · ${esc(m.agency)}</span>
+            <span class="grow"></span><strong class="plan-score">${m.score}</strong></div>
+          <div class="plan-bar" title="${esc(Object.entries(m.parts).map(([k, v]) => `${k} ${v}`).join(", "))}">${Object.entries(m.parts).map(([k, v]) => `<span class="pb-${k}" style="width:${v}%"></span>`).join("")}</div>
+          <div class="muted plan-meta">${m.opportunities} opps${m.mean_revisit_days ? ` · every ${m.mean_revisit_days} d` : ""}${m.max_gap_days ? ` · max gap ${m.max_gap_days} d` : ""}${m.mean_aoi_coverage != null ? ` · ${Math.round(m.mean_aoi_coverage * 100)}% of area per pass` : ""}${m.next ? ` · next ${esc(fmt(m.next))}` : ""}</div>
+          <details><summary>Why</summary><ul>${m.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+            ${m.portals && m.portals.length ? `<p>Data: ${m.portals.map(p => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a>`).join(" · ")}</p>` : ""}
+            ${opt.onShowPasses ? `<button type="button" data-passes="${esc(m.mission_id)}">Show this mission's passes</button>` : ""}</details>
+        </li>`).join("")}</ol>`;
+    }
+    root.addEventListener("click", e => { const b = e.target.closest("[data-passes]"); if (b && opt.onShowPasses) opt.onShowPasses(b.dataset.passes, plan); });
+    return { refreshWhere: where };
+  }
+  return { mount, rankLocal };
 })();
 </script>
 <script>
@@ -690,7 +888,7 @@ function renderList() {
 }
 function showTab(name) {
   document.querySelectorAll(".tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-  $("detail").hidden = name !== "details"; $("passes-root").hidden = name !== "passes";
+  $("detail").hidden = name !== "details"; for (const t of ["passes", "planner", "data"]) $(t + "-root").hidden = name !== t;
 }
 document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
 function select(id, additive, quiet) {
@@ -797,6 +995,19 @@ const passMap = {
   },
 };
 const passes = PassesUI.mount({ root: $("passes-root"), map: passMap, canDownload: false, colors: COLOR, labels: LABEL,
+  computeBatch: async b => {
+    if (b.points.length > 50) throw new Error("the preview handles up to 50 points; the app handles 500");
+    const t0 = performance.now(), points = [], rows = [];
+    for (const p of b.points) {
+      if (!(p.lat >= -90 && p.lat <= 90 && p.lon >= -180 && p.lon <= 180)) { points.push({ ...p, error: "invalid coordinates" }); continue; }
+      const r = await PassEngine.compute({ sats: engineSats, pos, q: { ...b, lat: p.lat, lon: p.lon, min_elevation_deg: 0, sun_min_deg: 10, footprints: false } });
+      const evs = Object.values(r.groups).flat().sort((x, y) => x.t_tca.localeCompare(y.t_tca)), nb = {};
+      for (const e of evs) if (!nb[e.category]) nb[e.category] = e.t_tca;
+      points.push({ ...p, count: evs.length, next_by_category: nb });
+      rows.push(...evs.map(e => ({ ...e, point: p.name, point_lat: p.lat, point_lon: p.lon })));
+    }
+    return { points, rows, count: rows.length, compute_seconds: +((performance.now() - t0) / 1000).toFixed(2) };
+  },
   compute: async q => {
     state.target = { lat: q.lat, lon: q.lon };
     layout.geo.projection.rotation = { lon: q.lon, lat: Math.max(-60, Math.min(60, q.lat)) }; layout.uirevision = "t" + q.lat + q.lon;
@@ -807,6 +1018,37 @@ const passes = PassesUI.mount({ root: $("passes-root"), map: passMap, canDownloa
     return res;
   } });
 passes.setTarget({ lat: 12.9716, lon: 77.5946 });
+if (!state.target) state.target = { lat: 12.9716, lon: 77.5946 };
+
+// batch points and planner run in the browser here (the app runs them on the server)
+const PRESETS = {"flood": {"label": "Flood monitoring", "categories": ["sar", "optical", "gnss_r"], "max_resolution_m": 30, "revisit_days": 1, "all_weather": true, "note": "Floods come with clouds; SAR sees through them day and night."}, "agriculture": {"label": "Agricultural monitoring", "categories": ["optical", "sar", "hyperspectral"], "max_resolution_m": 30, "revisit_days": 5, "all_weather": false}, "soil_moisture": {"label": "Soil moisture estimation", "categories": ["microwave", "sar", "gnss_r"], "max_resolution_m": 40000, "revisit_days": 3, "all_weather": true}, "glacier_snow": {"label": "Glacier and snow monitoring", "categories": ["optical", "sar", "altimetry"], "max_resolution_m": 30, "revisit_days": 12, "all_weather": false}, "glof": {"label": "GLOF early warning", "categories": ["sar", "optical", "altimetry"], "max_resolution_m": 30, "revisit_days": 6, "all_weather": true, "note": "Glacial lakes sit in cloudy, steep terrain; combine SAR for frequency with optical for lake outlines."}, "reservoir": {"label": "Reservoir monitoring", "categories": ["altimetry", "sar", "optical"], "max_resolution_m": 100, "revisit_days": 10, "all_weather": false, "nadir_tolerance_km": 5}, "oceanography": {"label": "Oceanography", "categories": ["altimetry", "other", "microwave", "optical"], "max_resolution_m": 5000, "revisit_days": 3, "all_weather": false}, "inland_water": {"label": "Inland water mapping", "categories": ["altimetry", "sar", "optical"], "max_resolution_m": 100, "revisit_days": 10, "all_weather": false, "nadir_tolerance_km": 5}, "forest": {"label": "Forest monitoring", "categories": ["sar", "optical", "hyperspectral", "other"], "max_resolution_m": 30, "revisit_days": 16, "all_weather": false}, "disaster": {"label": "Disaster response", "categories": ["sar", "optical"], "max_resolution_m": 10, "revisit_days": 1, "all_weather": true, "tasking_ok": true}, "urban": {"label": "Urban expansion monitoring", "categories": ["optical", "sar"], "max_resolution_m": 10, "revisit_days": 30, "all_weather": false, "tasking_ok": true}, "custom": {"label": "Custom requirements", "categories": ["optical", "sar", "altimetry", "hyperspectral", "gnss_r", "microwave", "atmospheric", "other"], "max_resolution_m": 1000, "revisit_days": 7, "all_weather": false}};
+const engineSource = () => { const n = Object.keys(live).length; return n ? `${n} live element sets + illustrative orbits` : "illustrative orbits"; };
+passes.computeBatchHook = null;
+const planner = PlannerUI.mount({ root: $("planner-root"), colors: COLOR, labels: LABEL, presets: async () => PRESETS,
+  getGeometry: () => state.target ? { type: "Point", coordinates: [state.target.lon, state.target.lat] } : null,
+  compute: async body => {
+    const [lon, lat] = body.geometry.coordinates;
+    const q = { lat, lon, start: body.start, days: body.days, categories: body.categories, min_elevation_deg: 0, sun_min_deg: 10,
+      usable_only: true, include_tasking: true, footprints: false, nadir_tolerance_km: PRESETS[body.application].nadir_tolerance_km || null };
+    const res = await PassEngine.compute({ sats: engineSats, pos, q, source: engineSource() });
+    const byM = {};
+    for (const rows of Object.values(res.groups)) for (const r of rows) { const mid = byId[r.asset_id].mission_id; (byM[mid] = byM[mid] || []).push(r); }
+    const missions = {};
+    for (const s of engineSats) if (body.categories.includes(s.category) && !missions[s.mission_id])
+      missions[s.mission_id] = { name: s.mission, agency: s.agency, category: s.category, resolution_m: s.mode.resolution_m, day_night: s.mode.day_night,
+        access_class: s.access_class, tasking: s.mode.model === "tasking", portals: s.portals };
+    const startMs = Date.parse(body.start), endMs = startMs + body.days * 864e5;
+    const ranked = PlannerUI.rankLocal(missions, byM, { ...PRESETS[body.application], ...body }, startMs, endMs);
+    const top = ranked.filter(r => r.score >= 50).slice(0, 5).map(r => r.mission_id);
+    const t = top.flatMap(m => (byM[m] || []).map(e => Date.parse(e.t_tca))).sort((a, b) => a - b);
+    const ed = [startMs, ...t, endMs], gaps = ed.slice(1).map((x, i) => (x - ed[i]) / 864e5);
+    const ill = engineSats.filter(s => body.categories.includes(s.category) && !live[s.id]).length;
+    return { requirements: { ...PRESETS[body.application], ...body, label: PRESETS[body.application].label }, ranked,
+      combined_top: top.length && t.length ? { missions: top, opportunities: t.length, mean_gap_days: +(body.days / t.length).toFixed(2), max_gap_days: +Math.max(...gaps).toFixed(2) } : null,
+      warnings: [...(ill ? [`${ill} satellites use illustrative orbits; rankings are examples until you load live elements.`] : []), ...res.warnings],
+      compute_seconds: res.compute_seconds, query: { days: body.days } };
+  } });
+document.querySelector(".tabs").addEventListener("click", () => planner.refreshWhere());
 
 renderCats(); renderList(); draw();
 $("status").textContent = `${SATS.length} satellites in ${new Set(SATS.map(s => s.mission_id)).size} missions · catalogue specs approximate until verified`;

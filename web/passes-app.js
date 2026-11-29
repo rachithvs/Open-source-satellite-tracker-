@@ -36,6 +36,8 @@ const ui = PassesUI.mount({
   root: document.getElementById("passes-root"),
   compute: q => getJSON(`${API}/passes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q) }),
   map, canDownload: true, colors: COLOR, labels: LABEL,
+  getAOI: () => window.EOApp.getAOI && window.EOApp.getAOI(),
+  computeBatch: q => getJSON(`${API}/passes/batch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q) }),
   onFindData: row => window.EOApp.findData && window.EOApp.findData(row.asset_id.split("--")[0], row.t_tca),
 });
 document.addEventListener("target", e => { ui.setTarget(e.detail); window.EOApp.showTab("passes"); });

@@ -9,7 +9,8 @@ Every event carries `method` so users can tell geometry from published plans.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
 from typing import Optional
 
 import numpy as np
@@ -70,6 +71,8 @@ class Event:
     marginal: bool
     tasking: bool
     footprint: Optional[dict] = field(default=None)
+    aoi_coverage: Optional[float] = None
+    prn: Optional[str] = None  # GNSS transmitter for specular events
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -109,46 +112,128 @@ def _method(mode: Mode) -> str:
     }[mode.model]
 
 
+class CoarseSearch:
+    """Propagate every satellite once over the window, then answer many points cheaply.
+
+    Shared by single points, AOI polygons, batch uploads, coverage maps and the planner."""
+
+    def __init__(self, prop: Propagator, asset_ids: list[str], modes: list[Mode], q: PassQuery,
+                 sat_index: Optional[list[int]] = None):
+        self.prop, self.q = prop, q
+        self.entries = list(zip(asset_ids, modes, sat_index if sat_index is not None else range(len(asset_ids))))
+        n_t = int(q.days * 86400 / COARSE_STEP_S) + 1
+        self.jd = q.jd_start + np.arange(n_t) * COARSE_STEP_S / 86400.0
+        r_all, ok_all = prop.positions(self.jd)
+        self.rows: dict[int, dict] = {}
+        for _aid, mode, i in self.entries:
+            if i in self.rows:
+                continue
+            r = teme_to_ecef(r_all[i], self.jd)
+            lat, lon, alt = ecef_to_geodetic(r)
+            ok = ok_all[i]
+            self.rows[i] = {"lat": lat, "lon": lon, "alt": alt, "ok": ok, "r": r,
+                            "alt_typ": float(np.median(alt[ok])) if ok.any() else 700.0}
+
+    def events(self, lat: float, lon: float, **overrides) -> list[Event]:
+        q = replace(self.q, lat=lat, lon=lon, **overrides)
+        out: list[Event] = []
+        for aid, mode, i in self.entries:
+            if mode.model == "none" or (mode.model == "tasking" and not q.include_tasking):
+                continue
+            row = self.rows[i]
+            if mode.model == "geo":
+                ev = _geo_event(aid, mode, row["r"], row["ok"], self.jd, q)
+                if ev:
+                    out.append(ev)
+                continue
+            d = np.where(row["ok"], haversine_km(lat, lon, row["lat"], row["lon"]), np.inf)
+            _inner, outer, _side = _reach_km(mode, row["alt_typ"], q.nadir_tolerance_km)
+            # along-track spacing between coarse samples is ~ v * dt; a true minimum can hide half a step away
+            slack = 7.8 * COARSE_STEP_S / 2 + 20
+            cand = np.where((d[1:-1] <= d[:-2]) & (d[1:-1] <= d[2:]) & (d[1:-1] < outer + slack))[0] + 1
+            last_tca = -np.inf
+            for k in cand:
+                if (self.jd[k] - last_tca) * 86400 < 240:  # same approach seen twice on a flat minimum
+                    continue
+                if mode.model == "specular" and self.specular is not None:
+                    ev = self.specular.refine(i, aid, mode, self.jd[k], q)
+                else:
+                    ev = _refine(self.prop, i, aid, mode, self.jd[k], q)
+                if ev is None:
+                    continue
+                last_tca = self.jd[k]
+                if ev.usable or not q.usable_only:
+                    out.append(ev)
+        out.sort(key=lambda e: e.t_tca)
+        return out
+
+    specular = None  # optional GNSS-R solver (satplat.orbit.specular.SpecularSolver)
+
+    def events_aoi(self, polygon: list[list[float]], max_points: int = 25, **overrides) -> list[Event]:
+        """Opportunities for an AOI polygon (outer ring, lon/lat). Samples the AOI, merges per pass and
+        reports `aoi_coverage`: the share of sample points the footprint covers."""
+        pts = aoi_sample_points(polygon, max_points)
+        cen = pts[0]
+        merged: dict[tuple, dict] = {}
+        for plon, plat in pts:
+            for ev in self.events(plat, plon, **overrides):
+                t = datetime.fromisoformat(ev.t_tca.replace("Z", "+00:00")).timestamp()
+                key = None
+                for (aid, mode, tt) in merged:
+                    if aid == ev.asset_id and mode == ev.mode and abs(tt - t) < 600:
+                        key = (aid, mode, tt)
+                        break
+                if key is None:
+                    key = (ev.asset_id, ev.mode, t)
+                    merged[key] = {"event": ev, "hits": 0, "is_centre": False}
+                m = merged[key]
+                m["hits"] += 1
+                if (plon, plat) == cen and not m["is_centre"]:
+                    m["event"], m["is_centre"] = ev, True  # prefer the centroid's geometry for reporting
+        out = []
+        for m in merged.values():
+            ev = m["event"]
+            ev.aoi_coverage = round(m["hits"] / len(pts), 2)
+            out.append(ev)
+        out.sort(key=lambda e: e.t_tca)
+        return out
+
+
+def aoi_sample_points(polygon: list[list[float]], max_points: int = 25) -> list[tuple[float, float]]:
+    """Centroid first, then up to 12 vertices, then interior grid points (lon, lat)."""
+    ring = [tuple(p[:2]) for p in polygon]
+    if ring[0] == ring[-1]:
+        ring = ring[:-1]
+    lons, lats = [p[0] for p in ring], [p[1] for p in ring]
+    cen = (sum(lons) / len(lons), sum(lats) / len(lats))
+    step = max(1, len(ring) // 12)
+    pts = [cen] + ring[::step][:12]
+    n = int(np.ceil(np.sqrt(max(1, max_points - len(pts)) * 2)))
+    for gx in np.linspace(min(lons), max(lons), n + 2)[1:-1]:
+        for gy in np.linspace(min(lats), max(lats), n + 2)[1:-1]:
+            if len(pts) >= max_points:
+                break
+            if point_in_polygon(gx, gy, ring):
+                pts.append((float(gx), float(gy)))
+    return pts
+
+
+def point_in_polygon(x: float, y: float, ring) -> bool:
+    inside, j = False, len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i]
+        xj, yj = ring[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-12) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
 def find_events(prop: Propagator, asset_ids: list[str], modes: list[Mode], q: PassQuery,
                 sat_index: Optional[list[int]] = None) -> list[Event]:
-    """asset_ids/modes are parallel lists; sat_index[i] is the propagator row for entry i
-    (defaults to i). Several entries may share one satellite (e.g. two modes)."""
-    sat_index = sat_index if sat_index is not None else list(range(len(asset_ids)))
-    n_t = int(q.days * 86400 / COARSE_STEP_S) + 1
-    jd = q.jd_start + np.arange(n_t) * COARSE_STEP_S / 86400.0
-    r_all, ok_all = prop.positions(jd)
-    events: list[Event] = []
-    for aid, mode, i in zip(asset_ids, modes, sat_index):
-        if mode.model == "none":
-            continue
-        r = teme_to_ecef(r_all[i], jd)
-        ok = ok_all[i]
-        if mode.model == "geo":
-            ev = _geo_event(aid, mode, r, ok, jd, q)
-            if ev:
-                events.append(ev)
-            continue
-        lat, lon, alt = ecef_to_geodetic(r)
-        d = np.where(ok, haversine_km(q.lat, q.lon, lat, lon), np.inf)
-        alt_typ = float(np.median(alt[ok])) if ok.any() else 700.0
-        _inner, outer, _side = _reach_km(mode, alt_typ, q.nadir_tolerance_km)
-        if mode.model == "tasking" and not q.include_tasking:
-            continue
-        # along-track spacing between coarse samples is ~ v * dt; a true minimum can hide half a step away
-        slack = 7.8 * COARSE_STEP_S / 2 + 20
-        cand = np.where((d[1:-1] <= d[:-2]) & (d[1:-1] <= d[2:]) & (d[1:-1] < outer + slack))[0] + 1
-        last_tca = -np.inf
-        for k in cand:
-            if (jd[k] - last_tca) * 86400 < 240:  # same approach seen twice on a flat minimum
-                continue
-            ev = _refine(prop, i, aid, mode, jd[k], q)
-            if ev is None:
-                continue
-            last_tca = jd[k]
-            if ev.usable or not q.usable_only:
-                events.append(ev)
-    events.sort(key=lambda e: e.t_tca)
-    return events
+    """Single-point search. asset_ids/modes are parallel lists; sat_index[i] is the propagator row
+    for entry i (defaults to i). Several entries may share one satellite (e.g. two modes)."""
+    return CoarseSearch(prop, asset_ids, modes, q, sat_index).events(q.lat, q.lon)
 
 
 def _refine(prop: Propagator, idx: int, aid: str, mode: Mode, jd_c: float, q: PassQuery) -> Optional[Event]:
@@ -282,8 +367,6 @@ def _geo_event(aid: str, mode: Mode, r_ecef, ok, jd, q: PassQuery) -> Optional[E
 def overlaps(events: list[Event], window_s: float = 3600.0) -> list[dict]:
     """Groups of different satellites observing within window_s of each other."""
     ev = sorted((e for e in events if e.method != "geostationary" and e.usable), key=lambda e: e.t_tca)
-    from datetime import datetime
-
     ts = [datetime.fromisoformat(e.t_tca.replace("Z", "+00:00")).timestamp() for e in ev]
     groups, i = [], 0
     while i < len(ev):

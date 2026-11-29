@@ -21,6 +21,11 @@
     <input id="place-search" type="search" placeholder="Go to a place (city, landmark, lat,lon)" autocomplete="off">
     <div id="place-results" class="dropdown" hidden></div>
   </form>
+  <span class="aoi-tools"><button type="button" id="aoi-draw">Draw area</button><button type="button" id="aoi-clear" hidden>Clear area</button>
+    <input id="aoi-name" type="text" placeholder="Area name" size="10"><button type="button" id="aoi-save">Save</button>
+    <select id="aoi-saved"><option value="">Saved areas</option></select>
+    <label class="file-btn" title="Load a GeoJSON polygon">GeoJSON<input type="file" id="aoi-file" accept=".geojson,.json" hidden></label>
+    <span id="aoi-status" class="muted"></span></span>
   <select id="imagery" title="Base map">
     <option value="ne">Natural Earth</option>
     <option value="esri">Esri World Imagery</option>
@@ -51,10 +56,12 @@
     <div class="tabs" role="tablist">
       <button type="button" role="tab" id="tab-details" aria-selected="true" data-tab="details">Details</button>
       <button type="button" role="tab" id="tab-passes" aria-selected="false" data-tab="passes">Passes</button>
+      <button type="button" role="tab" id="tab-planner" aria-selected="false" data-tab="planner">Planner</button>
       <button type="button" role="tab" id="tab-data" aria-selected="false" data-tab="data">Data</button>
       <button type="button" role="tab" id="tab-keys" aria-selected="false" data-tab="keys">API keys</button>
     </div>
     <div id="passes-root" hidden></div>
+    <div id="planner-root" hidden></div>
     <div id="data-root" hidden></div>
     <div id="keys-root" hidden></div>
     <div id="panel-body">
@@ -80,5 +87,8 @@
 <script src="passes-ui.js"></script>
 <script src="passes-app.js"></script>
 <script src="data-ui.js"></script>
+<script src="aoi.js"></script>
+<script src="planner-ui.js"></script>
+<script src="planner-app.js"></script>
 </body>
 </html>

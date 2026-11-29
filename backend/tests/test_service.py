@@ -53,3 +53,27 @@ def test_passes_grouped_by_category(tmp_path, monkeypatch):
     assert gt["type"] == "FeatureCollection" and gt["features"]
     bundle = plat.elements_bundle(["sar"])
     assert bundle["count"] == len([a for a in plat.assets if a.category == "sar"])
+
+
+def test_planner_batch_and_aoi(tmp_path, monkeypatch):
+    import satplat.service as svc
+
+    monkeypatch.setattr(svc, "staleness_days", lambda t, now=None: 0.5)
+    plat = make_platform(tmp_path)
+    aoi = {"type": "Polygon", "coordinates": [[[77.4, 12.8], [77.8, 12.8], [77.8, 13.1], [77.4, 13.1], [77.4, 12.8]]]}
+    res = plat.passes(geometry=aoi, start=START, days=2, categories=["optical", "sar"])
+    rows = [r for g in res["groups"].values() for r in g]
+    assert rows and all(0 < r["aoi_coverage"] <= 1 for r in rows)
+    plan = plat.plan("flood", aoi, start=START, days=10)
+    ranked = plan["ranked"]
+    assert ranked and all(r["category"] in ("sar", "optical", "gnss_r") for r in ranked)
+    assert ranked == sorted(ranked, key=lambda r: -r["score"])
+    assert all(r["reasons"] for r in ranked)
+    top_sar = next(r for r in ranked if r["category"] == "sar")
+    assert "cloud" in " ".join(top_sar["reasons"])
+    b = plat.batch_passes([{"lat": 12.97, "lon": 77.59, "name": "BLR"}, {"lat": 28.6, "lon": 77.2}, {"lat": 99, "lon": 0}],
+                          start=START, days=2, categories=["optical"])
+    assert [p["name"] for p in b["points"]] == ["BLR", "point 2", "point 3"]
+    assert b["points"][2]["error"] and b["count"] == len(b["rows"]) > 0
+    a = plat.save_aoi("Bengaluru lakes", aoi)
+    assert plat.list_aois()[0]["name"] == "Bengaluru lakes" and plat.delete_aoi(a["id"])

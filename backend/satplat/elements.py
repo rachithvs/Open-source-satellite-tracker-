@@ -18,6 +18,7 @@ from .catalogue import Asset
 log = logging.getLogger(__name__)
 
 CELESTRAK_ACTIVE = "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle"
+CELESTRAK_GPS = "https://celestrak.org/NORAD/elements/gp.php?GROUP=gps-ops&FORMAT=tle"
 USER_AGENT = "eo-sat-platform/0.2 (open-source EO satellite planner)"
 
 
@@ -85,6 +86,7 @@ class ElementStore:
     cache_dir: Path
     url: str = CELESTRAK_ACTIVE
     min_age_hours: float = 2.0
+    name: str = "active"
     tles: dict[int, TLE] = field(default_factory=dict)
     fetched_at: datetime | None = None
     source: str = "none"
@@ -92,11 +94,11 @@ class ElementStore:
 
     @property
     def cache_file(self) -> Path:
-        return self.cache_dir / "celestrak_active.tle"
+        return self.cache_dir / f"celestrak_{self.name}.tle"
 
     @property
     def meta_file(self) -> Path:
-        return self.cache_dir / "celestrak_active.json"
+        return self.cache_dir / f"celestrak_{self.name}.json"
 
     def load_cache(self) -> None:
         if self.cache_file.exists():
@@ -104,7 +106,7 @@ class ElementStore:
             if self.meta_file.exists():
                 meta = json.loads(self.meta_file.read_text())
                 self.fetched_at = datetime.fromisoformat(meta["fetched_at"])
-        extra = self.cache_dir / "extra.tle"  # manual overrides / offline use
+        extra = self.cache_dir / ("extra.tle" if self.name == "active" else f"extra_{self.name}.tle")  # manual / offline
         if extra.exists():
             for t in parse_tle_text(extra.read_text()):
                 self.tles[t.norad_id] = t

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from .catalogue import CATEGORIES, CATEGORY_LABELS, Asset, build_assets, load_missions
-from .elements import ElementStore, TLE, staleness_days
+from .elements import CELESTRAK_GPS, ElementStore, TLE, staleness_days
 from .orbit.astro import datetime_to_jd
 from .orbit.groundtrack import ground_track_geojson
 from .orbit.passes import PassQuery, find_events, overlaps
@@ -34,6 +34,8 @@ class Platform:
         self.assets: list[Asset] = build_assets(self.missions)
         self.by_id = {a.id: a for a in self.assets}
         self.store = ElementStore(cache_dir=Path(data_dir))
+        self.gnss_store = ElementStore(cache_dir=Path(data_dir), url=CELESTRAK_GPS, name="gps-ops", min_age_hours=12)
+        self._specular = None
         self._factory = propagator_factory
         self._lock = threading.Lock()
         self.resolved: dict[str, TLE] = {}
@@ -41,6 +43,7 @@ class Platform:
         self._prop: Optional[Propagator] = None
         self._row: dict[str, int] = {}
         self.store.load_cache()
+        self.gnss_store.load_cache()
         self._rebuild()
 
     # ------------------------------------------------------------ Phase 3 services (created on first use)
@@ -75,6 +78,7 @@ class Platform:
     # ------------------------------------------------------------ elements
     def refresh_elements(self, force: bool = False) -> bool:
         changed = self.store.refresh(force=force)
+        changed = self.gnss_store.refresh(force=force) or changed
         if changed:
             self._rebuild()
         return changed
@@ -83,9 +87,17 @@ class Platform:
         resolved, missing = self.store.resolve(self.assets)
         ids = [a for a in resolved if staleness_days(resolved[a]) <= STALE_EXCLUDE_DAYS]
         prop = self._factory([(resolved[a].line1, resolved[a].line2) for a in ids]) if ids else None
+        spec = None
+        gnss = [t for t in self.gnss_store.tles.values() if staleness_days(t) <= STALE_EXCLUDE_DAYS]
+        if prop is not None and gnss:
+            from .orbit.specular import SpecularSolver
+            try:
+                spec = SpecularSolver(prop, self._factory([(t.line1, t.line2) for t in gnss]), [t.name for t in gnss])
+            except Exception:
+                log.exception("could not build GNSS-R specular solver")
         with self._lock:
             self.resolved, self.unresolved = resolved, missing
-            self._prop, self._row = prop, {a: i for i, a in enumerate(ids)}
+            self._prop, self._row, self._specular = prop, {a: i for i, a in enumerate(ids)}, spec
 
     # ------------------------------------------------------------ catalogue
     def list_satellites(self, categories: Optional[Iterable[str]] = None, q: str = "") -> list[dict]:
@@ -143,54 +155,78 @@ class Platform:
         return ground_track_geojson(prop, row, jd0, before_min, after_min, step_s)
 
     # ------------------------------------------------------------ passes
-    def passes(self, lat: float, lon: float, start: Optional[datetime] = None, days: float = 7,
-               categories: Optional[list[str]] = None, asset_ids: Optional[list[str]] = None,
-               all_modes: bool = False, min_elevation_deg: float = 0, sun_min_deg: float = 10,
-               usable_only: bool = False, include_tasking: bool = True, footprints: bool = True,
-               nadir_tolerance_km: Optional[float] = None) -> dict:
-        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            raise ValueError("lat must be in [-90, 90] and lon in [-180, 180]")
-        days = min(max(days, 1 / 24), MAX_WINDOW_DAYS)
-        start = start or datetime.now(timezone.utc)
+    def _search(self, start: datetime, days: float, categories=None, asset_ids=None, all_modes=False, **qargs):
+        """Build one CoarseSearch for the chosen satellites; returns (search or None, warnings)."""
+        from .orbit.passes import CoarseSearch
+
         cats = set(categories or CATEGORIES)
         with self._lock:
-            prop, rows = self._prop, dict(self._row)
+            prop, rows, spec = self._prop, dict(self._row), self._specular
         chosen = [a for a in self.assets if a.category in cats and (not asset_ids or a.id in asset_ids)]
-        warnings = []
-        ids, modes, idx = [], [], []
+        warnings, ids, modes, idx = [], [], [], []
         for a in chosen:
             if a.id not in rows:
                 warnings.append(f"{a.name}: no current orbital elements; not predicted")
                 continue
-            t = self.resolved[a.id]
-            age = staleness_days(t, start)
+            age = staleness_days(self.resolved[a.id], start)
             if age > STALE_WARN_DAYS:
                 warnings.append(f"{a.name}: elements are {age:.1f} days old; predictions less certain")
             if a.mission.status == "ending":
                 warnings.append(f"{a.mission.name}: mission is ending; check status before planning")
             for m in (a.modes if all_modes else [a.default_mode]):
+                if m.model == "specular" and spec is None:
+                    warnings.append(f"{a.name}: GNSS transmitter elements unavailable; using the approximate specular envelope")
                 ids.append(a.id)
                 modes.append(m)
                 idx.append(rows[a.id])
-        q = PassQuery(lat=lat, lon=lon, jd_start=datetime_to_jd(start), days=days,
-                      min_elevation_deg=min_elevation_deg, sun_min_deg=sun_min_deg,
-                      usable_only=usable_only, include_tasking=include_tasking, footprints=footprints,
-                      nadir_tolerance_km=nadir_tolerance_km)
+        if not (prop and ids):
+            return None, warnings
+        q = PassQuery(lat=0.0, lon=0.0, jd_start=datetime_to_jd(start), days=days, **qargs)
+        cs = CoarseSearch(prop, ids, modes, q, sat_index=idx)
+        cs.specular = spec
+        return cs, warnings
+
+    def _fmt(self, e) -> dict:
+        a = self.by_id[e.asset_id]
+        return {**e.to_dict(), "name": a.name, "mission": a.mission.name, "mission_id": a.mission.id,
+                "agency": a.mission.agency, "category": a.category,
+                "resolution_m": next((m.resolution_m for m in a.modes if m.name == e.mode), None),
+                "access_class": a.mission.data.access_class, "elements_epoch": self.resolved[a.id].epoch.isoformat()}
+
+    def passes(self, lat: Optional[float] = None, lon: Optional[float] = None, start: Optional[datetime] = None, days: float = 7,
+               categories: Optional[list[str]] = None, asset_ids: Optional[list[str]] = None,
+               all_modes: bool = False, min_elevation_deg: float = 0, sun_min_deg: float = 10,
+               usable_only: bool = False, include_tasking: bool = True, footprints: bool = True,
+               nadir_tolerance_km: Optional[float] = None, geometry: Optional[dict] = None,
+               aoi_points: int = 25) -> dict:
+        if geometry and geometry.get("type") == "Polygon":
+            ring = geometry["coordinates"][0]
+            lon = sum(p[0] for p in ring[:-1]) / max(len(ring) - 1, 1)
+            lat = sum(p[1] for p in ring[:-1]) / max(len(ring) - 1, 1)
+        elif geometry and geometry.get("type") == "Point":
+            lon, lat = geometry["coordinates"][:2]
+        if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError("give lat/lon (lat in [-90, 90], lon in [-180, 180]) or a Point/Polygon geometry")
+        days = min(max(days, 1 / 24), MAX_WINDOW_DAYS)
+        start = start or datetime.now(timezone.utc)
+        cats = set(categories or CATEGORIES)
         t0 = time.perf_counter()
-        events = find_events(prop, ids, modes, q, sat_index=idx) if (prop and ids) else []
+        cs, warnings = self._search(start, days, cats, asset_ids, all_modes, min_elevation_deg=min_elevation_deg,
+                                    sun_min_deg=sun_min_deg, usable_only=usable_only, include_tasking=include_tasking,
+                                    footprints=footprints, nadir_tolerance_km=nadir_tolerance_km)
+        events = []
+        if cs:
+            events = cs.events_aoi(geometry["coordinates"][0], aoi_points) if geometry and geometry.get("type") == "Polygon" else cs.events(lat, lon)
+            events += self._plan_events(lat, lon, start, days, cats, asset_ids, geometry)
+            events.sort(key=lambda e: e.t_tca)
         elapsed = time.perf_counter() - t0
         groups: dict[str, list[dict]] = {c: [] for c in CATEGORIES if c in cats}
         for e in events:
-            a = self.by_id[e.asset_id]
-            row = {**e.to_dict(), "name": a.name, "mission": a.mission.name, "agency": a.mission.agency,
-                   "category": a.category, "resolution_m": next((m.resolution_m for m in a.modes if m.name == e.mode), None),
-                   "access_class": a.mission.data.access_class,
-                   "elements_epoch": self.resolved[a.id].epoch.isoformat()}
-            groups[a.category].append(row)
+            groups[self.by_id[e.asset_id].category].append(self._fmt(e))
         return {
             "query": {"lat": lat, "lon": lon, "start": start.isoformat(), "end": (start + timedelta(days=days)).isoformat(),
                       "days": days, "categories": sorted(cats), "min_elevation_deg": min_elevation_deg,
-                      "nadir_tolerance_km": nadir_tolerance_km},
+                      "nadir_tolerance_km": nadir_tolerance_km, "geometry": geometry},
             "computed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "compute_seconds": round(elapsed, 2),
             "elements_source": self.store.source,
@@ -200,6 +236,130 @@ class Platform:
             "overlaps": overlaps(events),
             "warnings": sorted(set(warnings)),
         }
+
+    def _plan_events(self, lat, lon, start, days, cats, asset_ids, geometry) -> list:
+        """Published acquisition plans (Phase 5); empty until plans are ingested."""
+        return []
+
+    def batch_passes(self, points: list[dict], start: Optional[datetime] = None, days: float = 3,
+                     categories: Optional[list[str]] = None, **qargs) -> dict:
+        if len(points) > 500:
+            raise ValueError("at most 500 points per batch")
+        start = start or datetime.now(timezone.utc)
+        days = min(max(days, 1 / 24), 15)
+        t0 = time.perf_counter()
+        cs, warnings = self._search(start, days, categories, footprints=False, **qargs)
+        out, rows = [], []
+        for i, p in enumerate(points):
+            lat, lon, name = float(p["lat"]), float(p["lon"]), str(p.get("name") or f"point {i + 1}")
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                out.append({"name": name, "lat": lat, "lon": lon, "error": "invalid coordinates"})
+                continue
+            evs = [self._fmt(e) for e in cs.events(lat, lon)] if cs else []
+            by_cat: dict[str, Optional[str]] = {}
+            for r in evs:
+                by_cat.setdefault(r["category"], r["t_tca"])
+            out.append({"name": name, "lat": lat, "lon": lon, "count": len(evs), "next_by_category": by_cat,
+                        "next": evs[0]["t_tca"] if evs else None})
+            rows += [{**r, "point": name, "point_lat": lat, "point_lon": lon} for r in evs]
+        return {"points": out, "rows": rows, "count": len(rows), "warnings": sorted(set(warnings)),
+                "compute_seconds": round(time.perf_counter() - t0, 2),
+                "query": {"start": start.isoformat(), "days": days, "categories": sorted(categories or CATEGORIES)}}
+
+    def plan(self, application: str, geometry: dict, start: Optional[datetime] = None, days: float = 30,
+             overrides: Optional[dict] = None) -> dict:
+        from .planner import combined_revisit, load_presets, rank, resolve_requirements
+
+        presets = load_presets(self.catalogue_dir.parent / "applications.yaml")
+        if application not in presets:
+            raise ValueError(f"unknown application {application}; choose from {', '.join(presets)}")
+        req = resolve_requirements(presets, application, overrides or {})
+        start = start or datetime.now(timezone.utc)
+        days = min(max(days, 1), 60)
+        res = self.passes(geometry=geometry, start=start, days=days, categories=req["categories"], usable_only=True,
+                          include_tasking=True, footprints=False, nadir_tolerance_km=req.get("nadir_tolerance_km"),
+                          sun_min_deg=float(req.get("sun_min_deg", 10)), aoi_points=9)
+        by_mission: dict[str, list[dict]] = {}
+        for rows in res["groups"].values():
+            for r in rows:
+                by_mission.setdefault(r["mission_id"], []).append(r)
+        missions = {}
+        for a in self.assets:
+            m = a.mission
+            if m.id in missions or a.category not in req["categories"]:
+                continue
+            d = a.default_mode
+            missions[m.id] = {"name": m.name, "agency": m.agency, "category": a.category, "resolution_m": d.resolution_m,
+                              "day_night": d.day_night, "access_class": m.data.access_class, "tasking": d.model == "tasking",
+                              "portals": [p.model_dump() for p in m.data.portals]}
+        s_ts, e_ts = start.timestamp(), (start + timedelta(days=days)).timestamp()
+        ranked = rank(missions, by_mission, req, s_ts, e_ts)
+        top = [r["mission_id"] for r in ranked if r["score"] >= 50][:5]
+        combo = combined_revisit([e for m in top for e in by_mission.get(m, [])], s_ts, e_ts)
+        return {"requirements": req, "ranked": ranked, "combined_top": {"missions": top, **(combo or {})} if top else None,
+                "warnings": res["warnings"], "compute_seconds": res["compute_seconds"],
+                "query": {"geometry": geometry, "start": start.isoformat(), "days": days, "application": application},
+                "presets": {k: v["label"] for k, v in presets.items()}}
+
+    def specular_tracks(self, asset_id: str, at: Optional[datetime] = None, minutes: float = 15) -> dict:
+        with self._lock:
+            spec, row = self._specular, self._row.get(asset_id)
+        if spec is None:
+            raise KeyError("GNSS transmitter elements not loaded (run ingest with internet access)")
+        if row is None:
+            raise KeyError(f"no current elements for {asset_id}")
+        jd0 = datetime_to_jd(at or datetime.now(timezone.utc))
+        import numpy as np
+
+        return spec.tracks(row, jd0 + np.arange(0, minutes * 60 + 1, 5) / 86400.0)
+
+    def history_track(self, asset_id: str, day) -> dict:
+        """Ground track for a past day from Space-Track historical elements."""
+        from .spacetrack import SpaceTrack
+
+        a = self.by_id[asset_id]
+        norad = (self.resolved.get(asset_id).norad_id if self.resolved.get(asset_id) else a.sat.norad_id)
+        if not norad:
+            raise KeyError(f"{a.name}: NORAD id unknown")
+        if not hasattr(self, "_spacetrack"):
+            self._spacetrack = SpaceTrack(self.vault, self.data_dir / "history")
+        t = self._spacetrack.elements_near(norad, day)
+        if t is None:
+            raise KeyError(f"no historical elements for {a.name} near {day}")
+        prop = self._factory([(t.line1, t.line2)])
+        jd0 = datetime_to_jd(datetime(day.year, day.month, day.day, tzinfo=timezone.utc))
+        gj = ground_track_geojson(prop, 0, jd0 + 0.5, 720, 720, 30)
+        gj["properties"] = {"elements_epoch": t.epoch.isoformat(), "source": "space-track gp_history"}
+        return gj
+
+    # ------------------------------------------------------------ saved AOIs
+    def _aoi_file(self) -> Path:
+        return self.data_dir / "aois.json"
+
+    def list_aois(self) -> list[dict]:
+        import json
+        f = self._aoi_file()
+        return json.loads(f.read_text()) if f.exists() else []
+
+    def save_aoi(self, name: str, geometry: dict) -> dict:
+        import json
+        import uuid
+        if geometry.get("type") not in ("Point", "Polygon"):
+            raise ValueError("AOI must be a GeoJSON Point or Polygon")
+        aois = self.list_aois()
+        rec = {"id": uuid.uuid4().hex[:10], "name": name[:120], "geometry": geometry,
+               "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        aois.append(rec)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self._aoi_file().write_text(json.dumps(aois, indent=1))
+        return rec
+
+    def delete_aoi(self, aoi_id: str) -> bool:
+        import json
+        aois = self.list_aois()
+        keep = [a for a in aois if a["id"] != aoi_id]
+        self._aoi_file().write_text(json.dumps(keep, indent=1))
+        return len(keep) != len(aois)
 
     @staticmethod
     def passes_csv(result: dict) -> str:
@@ -219,6 +379,7 @@ class Platform:
         return {
             "missions": len(self.missions), "assets": len(self.assets),
             "tracked": len(self._row), "unresolved": self.unresolved,
+            "gnss_transmitters": len(self.gnss_store.tles), "specular": self._specular is not None,
             "elements": {
                 "source": self.store.source, "url": self.store.url, "count": len(self.store.tles),
                 "fetched_at": self.store.fetched_at.isoformat() if self.store.fetched_at else None,
