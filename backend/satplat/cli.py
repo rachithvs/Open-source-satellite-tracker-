@@ -22,6 +22,11 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ingest", help="fetch latest elements from CelesTrak (respects the 2 h cadence)")
     sub.add_parser("resolve", help="show which catalogue satellites matched orbital elements")
+    pc = sub.add_parser("collections", help="list live STAC collection ids (to fix data_collections.yaml)")
+    pc.add_argument("--provider", required=True, choices=["planetary", "cdse", "bhoonidhi"])
+    pc.add_argument("--match", default="")
+    pk = sub.add_parser("keys", help="list saved API keys (masked) or test one")
+    pk.add_argument("--test", default=None, help="provider to test, e.g. earthdata")
     ps = sub.add_parser("passes", help="predict observation opportunities for a point")
     ps.add_argument("--lat", type=float, required=True)
     ps.add_argument("--lon", type=float, required=True)
@@ -40,6 +45,18 @@ def main(argv=None):
             print(f"OK   {aid:45s} NORAD {t.norad_id:<6} {t.name:24s} epoch {t.epoch:%Y-%m-%d %H:%M}")
         for aid in plat.unresolved:
             print(f"MISS {aid}  (add norad_id or a match name in the catalogue)")
+    elif a.cmd == "collections":
+        for c in plat.discovery.stac(a.provider).collections():
+            if not a.match or a.match.lower() in (c["id"] + c["title"]).lower():
+                print(f"{c['id']:45s} {c['title']}")
+    elif a.cmd == "keys":
+        if a.test:
+            ok, msg = plat.auth.test(a.test)
+            print("OK" if ok else "FAILED", msg)
+        for k in plat.vault.list():
+            state = f"saved ...{k['hint']}" if k["configured"] else "not set"
+            exp = f", expires {k['expires_at'][:10]}" if k.get("expires_at") else ""
+            print(f"{k['provider']:12s} {state}{exp}")
     elif a.cmd == "passes":
         cats = [c for c in a.categories.split(",") if c] or None
         res = plat.passes(a.lat, a.lon, days=a.days, categories=cats, usable_only=a.usable_only, footprints=False)

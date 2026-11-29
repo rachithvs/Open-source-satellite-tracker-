@@ -9,7 +9,13 @@ const COLOR = Object.fromEntries(CATS.map(c => [c, css.getPropertyValue(`--c-${c
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const $ = id => document.getElementById(id);
-const getJSON = async (url, opts) => { const r = await fetch(url, opts); if (!r.ok) throw new Error(`${r.status} ${await r.text()}`); return r.json(); };
+const apiToken = () => { try { return sessionStorage.getItem("satplat-token") || ""; } catch { return ""; } };
+const authed = (opts = {}) => ({ ...opts, headers: { ...(opts.headers || {}), ...(apiToken() ? { "X-API-Token": apiToken() } : {}) } });
+const getJSON = async (url, opts) => {
+  const r = await fetch(url, authed(opts));
+  if (!r.ok) { let m = await r.text(); try { m = JSON.parse(m).detail || m; } catch {} const e = new Error(`${r.status}: ${m}`); e.status = r.status; throw e; }
+  return r.json();
+};
 
 // ------------------------------------------------------------------ viewer
 const viewer = new Cesium.Viewer("globe", {
@@ -134,7 +140,8 @@ setInterval(() => {
 function showTab(name) {
   document.querySelectorAll(".tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   $("panel-body").hidden = name !== "details";
-  $("passes-root").hidden = name !== "passes";
+  for (const t of ["passes", "data", "keys", "planner"]) { const el = $(`${t}-root`); if (el) el.hidden = name !== t; }
+  document.dispatchEvent(new CustomEvent("tab", { detail: name }));
 }
 document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
 
@@ -310,6 +317,6 @@ async function boot() {
   }
   renderCats(); renderList(); updatePositions(true);
 }
-window.EOApp = { viewer, state, select, setTarget, showTab, COLOR, LABEL, CATS, esc, getJSON, API };
+window.EOApp = { viewer, state, select, setTarget, showTab, authed, apiToken, COLOR, LABEL, CATS, esc, getJSON, API };
 boot();
 }

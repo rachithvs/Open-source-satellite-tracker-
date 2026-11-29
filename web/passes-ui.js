@@ -136,7 +136,8 @@ window.PassesUI = (() => {
             <td title="${esc(fmtUTC(r.t_tca))}">${esc(fmtLocal(r.t_tca))}${r.duration_s && r.method !== "geostationary" ? `<br><small class="muted">${Math.round(r.duration_s / 60)} min visible</small>` : ""}</td>
             <td>${esc(r.direction === "n/a" ? "continuous" : r.direction === "ascending" ? "Asc." : "Desc.")}<br><small class="muted">${r.method === "geostationary" ? "" : `${Math.round(r.cross_track_km)} km ${esc(r.side)}${r.incidence_deg != null ? ` · ${Math.round(r.incidence_deg)}° inc.` : ""}`}</small></td>
             <td class="num">${Math.round(r.max_elevation_deg)}°</td></tr>
-            ${r.usable ? "" : `<tr class="dim note"><td colspan="4"><small>${esc(r.reason)}</small></td></tr>`}`).join("")}
+            ${r.usable ? "" : `<tr class="dim note"><td colspan="4"><small>${esc(r.reason)}</small></td></tr>`}
+            ${activeKey === key(r) && opt.onFindData ? `<tr class="note"><td colspan="4"><button type="button" class="pp-find" data-find="${esc(key(r))}">Find data from ${esc(r.name)} near this date</button></td></tr>` : ""}`).join("")}
           </tbody></table></div>` : `<p class="muted">No opportunities in this window.</p>`}</details>`).join("")}
         <p class="muted pp-foot">Geometric predictions from orbital elements and approximate sensor geometry. A pass shows the satellite <em>can</em> see the point, not that the sensor was switched on; check official acquisition plans where available.</p>`;
       out.querySelector(".pp-sort").value = sort;
@@ -159,6 +160,8 @@ window.PassesUI = (() => {
         }
         return;
       }
+      const fd = e.target.closest("[data-find]");
+      if (fd) { const row = allRows().find(r => key(r) === fd.dataset.find); if (row) opt.onFindData(row); return; }
       const hit = e.target.closest("[data-key]");
       if (!hit) return;
       activeKey = hit.dataset.key;

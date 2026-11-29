@@ -50,9 +50,13 @@
   <aside id="panel" class="panel">
     <div class="tabs" role="tablist">
       <button type="button" role="tab" id="tab-details" aria-selected="true" data-tab="details">Details</button>
-      <button type="button" role="tab" id="tab-passes" aria-selected="false" data-tab="passes">Pass predictor</button>
+      <button type="button" role="tab" id="tab-passes" aria-selected="false" data-tab="passes">Passes</button>
+      <button type="button" role="tab" id="tab-data" aria-selected="false" data-tab="data">Data</button>
+      <button type="button" role="tab" id="tab-keys" aria-selected="false" data-tab="keys">API keys</button>
     </div>
     <div id="passes-root" hidden></div>
+    <div id="data-root" hidden></div>
+    <div id="keys-root" hidden></div>
     <div id="panel-body">
       <h2>Select a satellite</h2>
       <p class="muted">Click a satellite on the globe or in the list to see its orbit, sensors and data links.
@@ -75,5 +79,6 @@
 <script src="app.js"></script>
 <script src="passes-ui.js"></script>
 <script src="passes-app.js"></script>
+<script src="data-ui.js"></script>
 </body>
 </html>

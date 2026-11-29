@@ -1,0 +1,69 @@
+# Where each mission's data can be searched. Keys are mission ids from catalogue/missions/*.yaml.
+# Collection ids marked verified: false are best guesses: run
+#   python -m satplat.cli collections --provider cdse --match sentinel-3
+# to list the live ids and correct them here.
+#
+# provider: cdse | planetary | cmr | bhoonidhi
+#   STAC providers take `collections` (exact ids) and/or `keyword` (matched against live collection ids/titles).
+#   cmr takes `platform`, `instrument`, `keyword` or `short_names` (collection discovery, then granule search).
+
+sentinel-2:
+  - {provider: planetary, collections: [sentinel-2-l2a], verified: true}
+  - {provider: cdse, collections: [sentinel-2-l2a, sentinel-2-l1c], verified: false}
+landsat:
+  - {provider: planetary, collections: [landsat-c2-l2], verified: true}
+  - {provider: cmr, keyword: HLS Landsat, verified: false}
+sentinel-1:
+  - {provider: planetary, collections: [sentinel-1-grd, sentinel-1-rtc], verified: true}
+  - {provider: cdse, collections: [sentinel-1-grd], verified: false}
+  - {provider: cmr, platform: Sentinel-1C, verified: false}
+nisar:
+  - {provider: cmr, platform: NISAR, verified: false}
+eos-04:
+  - {provider: bhoonidhi, keyword: EOS-04, verified: false}
+resourcesat-2:
+  - {provider: bhoonidhi, keyword: RESOURCESAT, verified: false}
+eos-06:
+  - {provider: bhoonidhi, keyword: EOS-06, verified: false}
+saocom: []
+modis:
+  - {provider: cmr, instrument: MODIS, verified: false}
+  - {provider: planetary, keyword: modis, verified: false}
+viirs:
+  - {provider: cmr, instrument: VIIRS, verified: false}
+sentinel-6:
+  - {provider: cmr, platform: Sentinel-6A, verified: false}
+jason-3:
+  - {provider: cmr, platform: Jason-3, verified: false}
+sentinel-3-altimetry:
+  - {provider: cdse, keyword: sentinel-3-sr, verified: false}
+sentinel-3-optical:
+  - {provider: cdse, keyword: sentinel-3-ol, verified: false}
+  - {provider: planetary, keyword: sentinel-3, verified: false}
+cryosat-2: []
+saral: []
+swot:
+  - {provider: cmr, platform: SWOT, verified: false}
+icesat-2:
+  - {provider: cmr, platform: ICESat-2, verified: false}
+cygnss:
+  - {provider: cmr, platform: CYGNSS, verified: false}
+enmap: []
+prisma: []
+emit:
+  - {provider: cmr, instrument: EMIT, verified: false}
+  - {provider: planetary, collections: [emit-l2a-rfl], verified: false}
+pace:
+  - {provider: cmr, platform: PACE, verified: false}
+sentinel-5p:
+  - {provider: cdse, keyword: sentinel-5p, verified: false}
+  - {provider: planetary, collections: [sentinel-5p-l2-netcdf], verified: false}
+metop: []
+geo-weather:
+  - {provider: planetary, keyword: goes, verified: false}
+smap:
+  - {provider: cmr, platform: SMAP, verified: false}
+gcom-w:
+  - {provider: cmr, instrument: AMSR2, verified: false}
+grace-fo:
+  - {provider: cmr, platform: GRACE-FO, verified: false}

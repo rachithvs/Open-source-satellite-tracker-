@@ -11,11 +11,12 @@ from pathlib import Path
 from typing import Optional
 
 import requests
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .api_data import build_router, require_token
 from .service import Platform
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,7 +46,7 @@ async def lifespan(_app: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="EO Satellite Platform", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="EO Satellite Platform", version="0.3.0", lifespan=lifespan)
 api = FastAPI(title="EO Satellite Platform API", version="0.2.0")
 
 
@@ -138,10 +139,11 @@ def meta():
     return platform.meta()
 
 
-@api.post("/admin/refresh")
+@api.post("/admin/refresh", dependencies=[Depends(require_token)])
 def refresh(force: bool = False):
     return {"updated": platform.refresh_elements(force=force), **platform.meta()["elements"]}
 
 
+api.include_router(build_router(platform))
 app.mount("/api/v1", api)
 app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

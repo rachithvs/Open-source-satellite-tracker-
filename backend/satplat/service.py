@@ -28,6 +28,8 @@ MAX_WINDOW_DAYS = 31.0
 class Platform:
     def __init__(self, catalogue_dir: Path, data_dir: Path, propagator_factory=SGP4Propagator):
         self.catalogue_dir = Path(catalogue_dir)
+        self.data_dir = Path(data_dir)
+        self._vault = self._auth = self._discovery = self._downloads = None
         self.missions = load_missions(self.catalogue_dir)
         self.assets: list[Asset] = build_assets(self.missions)
         self.by_id = {a.id: a for a in self.assets}
@@ -40,6 +42,35 @@ class Platform:
         self._row: dict[str, int] = {}
         self.store.load_cache()
         self._rebuild()
+
+    # ------------------------------------------------------------ Phase 3 services (created on first use)
+    @property
+    def vault(self):
+        if self._vault is None:
+            from .vault import Vault
+            self._vault = Vault.from_env(self.data_dir)
+        return self._vault
+
+    @property
+    def auth(self):
+        if self._auth is None:
+            from .auth import AuthManager
+            self._auth = AuthManager(self.vault)
+        return self._auth
+
+    @property
+    def discovery(self):
+        if self._discovery is None:
+            from .discovery import Discovery
+            self._discovery = Discovery(self.catalogue_dir.parent / "data_collections.yaml", self.auth)
+        return self._discovery
+
+    @property
+    def downloads(self):
+        if self._downloads is None:
+            from .downloads import DownloadManager
+            self._downloads = DownloadManager(self.data_dir, self.auth)
+        return self._downloads
 
     # ------------------------------------------------------------ elements
     def refresh_elements(self, force: bool = False) -> bool:

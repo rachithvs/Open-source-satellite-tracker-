@@ -4,7 +4,7 @@
 .tabs button[aria-selected=true]{background:#173341;border-color:var(--line);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
 .pp-form{display:grid;gap:10px}
 .pp-form label{display:grid;gap:3px;font-size:13px;color:var(--muted)}
-.pp-form input[type=number],.pp-form input[type=datetime-local],.pp-form select{background:#0a171e;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:16px;color:var(--ink);width:100%}
+.pp-form input[type=number],.pp-form input[type=datetime-local],.pp-form input[type=date],.pp-form input[type=text],.pp-form input[type=password],.pp-form select{color-scheme:dark;background:#0a171e;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:16px;color:var(--ink);width:100%}
 .pp-row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
 .pp-row>label{flex:1 1 120px}
 .pp-row .grow{flex:1}
