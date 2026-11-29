@@ -1,0 +1,93 @@
+# Synthetic Aperture Radar missions. Values approximate unless verified: true.
+- id: sentinel-1
+  name: Sentinel-1
+  agency: ESA
+  status: active
+  category: sar
+  subcategory: C-band
+  objectives: All-weather, day-and-night C-band SAR for land deformation, floods, sea ice and maritime monitoring.
+  website: https://sentiwiki.copernicus.eu/web/s1-mission
+  satellites:
+    - {name: Sentinel-1C, match: [SENTINEL-1C]}
+    - {name: Sentinel-1D, match: [SENTINEL-1D]}
+  instruments:
+    - name: C-SAR
+      band: C
+      modes:
+        - {name: IW, model: access, incidence_deg: [29.1, 46.0], look_side: right, swath_km: 250, resolution_m: 10, day_night: day_night, default: true}
+        - {name: EW, model: access, incidence_deg: [18.9, 47.0], look_side: right, swath_km: 400, resolution_m: 40, day_night: day_night}
+  data:
+    access_class: open
+    portals:
+      - {name: Copernicus Data Space Ecosystem, url: https://dataspace.copernicus.eu}
+      - {name: ASF Vertex, url: https://search.asf.alaska.edu}
+    products:
+      - {short_name: S1_GRD, level: L1, format: SAFE/COG}
+      - {short_name: S1_SLC, level: L1, format: SAFE}
+  acquisition_plans: https://sentinels.copernicus.eu/copernicus/sentinel-1/acquisition-plans
+  verified: false
+
+- id: nisar
+  name: NISAR
+  agency: NASA/ISRO
+  status: active
+  category: sar
+  subcategory: L-band
+  objectives: L- and S-band SAR for ecosystems, ice, deformation and hazards, with 12-day repeat.
+  website: https://nisar.jpl.nasa.gov
+  satellites:
+    - {name: NISAR, match: [NISAR]}
+  instruments:
+    - name: L-SAR / S-SAR
+      band: L, S
+      modes:
+        - {name: Science, model: access, incidence_deg: [33, 47], look_side: left, swath_km: 242, resolution_m: 10, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: ASF Vertex (L-band), url: https://search.asf.alaska.edu}
+      - {name: ISRO Bhoonidhi (S-band), url: https://bhoonidhi.nrsc.gov.in}
+  verified: false
+
+- id: eos-04
+  name: EOS-04 (RISAT-1A)
+  agency: ISRO
+  status: active
+  category: sar
+  subcategory: C-band
+  objectives: C-band SAR for agriculture, forestry, soil moisture and flood mapping.
+  website: https://www.isro.gov.in
+  satellites:
+    - {name: EOS-04, norad_id: 51656, match: [EOS-04, RISAT-1A]}
+  instruments:
+    - name: C-band SAR
+      band: C
+      modes:
+        - {name: MRS, model: access, incidence_deg: [20, 49], look_side: right, swath_km: 115, resolution_m: 18, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: ISRO Bhoonidhi, url: https://bhoonidhi.nrsc.gov.in}
+  verified: false
+
+- id: saocom
+  name: SAOCOM 1A/1B
+  agency: CONAE
+  status: active
+  category: sar
+  subcategory: L-band
+  objectives: L-band SAR for soil moisture and emergency management.
+  website: https://www.argentina.gob.ar/ciencia/conae/misiones-espaciales/saocom
+  satellites:
+    - {name: SAOCOM 1A, match: [SAOCOM 1A, SAOCOM-1A]}
+    - {name: SAOCOM 1B, match: [SAOCOM 1B, SAOCOM-1B]}
+  instruments:
+    - name: L-SAR
+      band: L
+      modes:
+        - {name: Stripmap, model: access, incidence_deg: [20, 50], look_side: right, swath_km: 40, resolution_m: 10, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: CONAE catalogue, url: https://catalogos.conae.gov.ar}
+  verified: false

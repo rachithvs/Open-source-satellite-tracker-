@@ -1,0 +1,64 @@
+"""Command line: refresh elements, check catalogue matching, predict passes.
+
+    python -m satplat.cli ingest
+    python -m satplat.cli resolve
+    python -m satplat.cli passes --lat 12.9716 --lon 77.5946 --days 7 --categories sar,optical,altimetry
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from .service import Platform
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="satplat")
+    p.add_argument("--catalogue", default=ROOT / "catalogue" / "missions", type=Path)
+    p.add_argument("--data", default=ROOT / "data", type=Path)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("ingest", help="fetch latest elements from CelesTrak (respects the 2 h cadence)")
+    sub.add_parser("resolve", help="show which catalogue satellites matched orbital elements")
+    ps = sub.add_parser("passes", help="predict observation opportunities for a point")
+    ps.add_argument("--lat", type=float, required=True)
+    ps.add_argument("--lon", type=float, required=True)
+    ps.add_argument("--days", type=float, default=7)
+    ps.add_argument("--categories", default="")
+    ps.add_argument("--usable-only", action="store_true")
+    ps.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+
+    plat = Platform(a.catalogue, a.data)
+    if a.cmd == "ingest":
+        print("updated" if plat.refresh_elements(force=True) else f"not updated: {plat.store.last_error}")
+        print(f"{len(plat.store.tles)} element sets; {len(plat._row)} catalogue satellites tracked")
+    elif a.cmd == "resolve":
+        for aid, t in sorted(plat.resolved.items()):
+            print(f"OK   {aid:45s} NORAD {t.norad_id:<6} {t.name:24s} epoch {t.epoch:%Y-%m-%d %H:%M}")
+        for aid in plat.unresolved:
+            print(f"MISS {aid}  (add norad_id or a match name in the catalogue)")
+    elif a.cmd == "passes":
+        cats = [c for c in a.categories.split(",") if c] or None
+        res = plat.passes(a.lat, a.lon, days=a.days, categories=cats, usable_only=a.usable_only, footprints=False)
+        if a.json:
+            print(json.dumps(res, indent=2))
+            return
+        print(f"{res['count']} opportunities, computed in {res['compute_seconds']} s ({res['elements_source']})")
+        for w in res["warnings"]:
+            print("  !", w)
+        for cat, rows in res["groups"].items():
+            if not rows:
+                continue
+            print(f"\n== {res['category_labels'][cat]} ({len(rows)})")
+            for r in rows:
+                flag = "" if r["usable"] else f"  [{r['reason']}]"
+                inc = f" inc {r['incidence_deg']:.0f}" if r["incidence_deg"] else ""
+                print(f"  {r['t_tca']}  {r['name']:16s} {r['mode']:10s} {r['direction'][:4]:4s} "
+                      f"xtrack {r['cross_track_km']:6.1f} km {r['side']:5s}{inc} el {r['max_elevation_deg']:4.1f}{flag}")
+
+
+if __name__ == "__main__":
+    main()

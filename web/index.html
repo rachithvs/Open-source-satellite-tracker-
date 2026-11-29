@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EO Satellite Planner</title>
+<script>window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/";</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Cesium.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.123.0/Build/Cesium/Widgets/widgets.css">
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="passes-ui.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">EO Satellite Planner</div>
+  <input id="sat-search" type="search" placeholder="Find a satellite or mission" autocomplete="off">
+  <form id="place-form" class="place">
+    <input id="place-search" type="search" placeholder="Go to a place (city, landmark, lat,lon)" autocomplete="off">
+    <div id="place-results" class="dropdown" hidden></div>
+  </form>
+  <select id="imagery" title="Base map">
+    <option value="ne">Natural Earth</option>
+    <option value="esri">Esri World Imagery</option>
+    <option value="osm">OpenStreetMap</option>
+  </select>
+</header>
+
+<main class="layout">
+  <aside class="side">
+    <section>
+      <h2>Categories</h2>
+      <div id="cats" class="cats"></div>
+    </section>
+    <section class="list-wrap">
+      <h2>Satellites <span id="sat-count" class="muted"></span></h2>
+      <div id="sat-list" class="sat-list"></div>
+    </section>
+    <section class="opts">
+      <label><input type="checkbox" id="opt-labels"> Labels on all satellites</label>
+      <label><input type="checkbox" id="opt-orbit" checked> 3D orbit path for selected</label>
+      <button id="clear-sel" type="button">Clear selection</button>
+    </section>
+  </aside>
+
+  <div id="globe" class="globe"></div>
+
+  <aside id="panel" class="panel">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-details" aria-selected="true" data-tab="details">Details</button>
+      <button type="button" role="tab" id="tab-passes" aria-selected="false" data-tab="passes">Pass predictor</button>
+    </div>
+    <div id="passes-root" hidden></div>
+    <div id="panel-body">
+      <h2>Select a satellite</h2>
+      <p class="muted">Click a satellite on the globe or in the list to see its orbit, sensors and data links.
+        Shift-click to compare several tracks at once. Click anywhere on Earth to set a target location.</p>
+    </div>
+  </aside>
+</main>
+
+<footer class="status">
+  <span id="status-elements">Loading orbital elements...</span>
+  <span id="status-target"></span>
+  <span class="speed">
+    <button data-speed="1" type="button">1x</button>
+    <button data-speed="60" type="button">60x</button>
+    <button data-speed="600" type="button">600x</button>
+    <button id="now" type="button">Now</button>
+  </span>
+</footer>
+
+<script src="app.js"></script>
+<script src="passes-ui.js"></script>
+<script src="passes-app.js"></script>
+</body>
+</html>

@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EO Satellite Planner preview</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js@2.35.2/dist/plotly-geo-assets.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<style>
+/*
+VOICE    precise instrument panel for researchers; calm, dense, legible
+IDEA     survey map at night: legend margins framing a full-bleed globe
+PICTURE  the rotating orthographic globe with live satellites and tracks
+COLOUR   deep sea #0d1c24, land #1d3a44, ink #e8efe6, route magenta #d6127e, category hues for data
+TYPE     Overpass 800 headings, Overpass UI
+LAYOUT   top bar; sidebar | globe | details; status bar. Stacks below 1000px: globe, panel, sidebar
+*/
+:root{color-scheme:dark;--bg:#0d1c24;--panel:#10242e;--line:#1f3a47;--ink:#e8efe6;--muted:#93aab1;--accent:#d6127e;
+--c-optical:#f2c14e;--c-sar:#4ea8de;--c-gnss_r:#c77dff;--c-altimetry:#56cfe1;--c-hyperspectral:#ff6b9a;--c-atmospheric:#a7c957;--c-microwave:#ff9f1c;--c-other:#b8c0cc}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 Overpass,system-ui,sans-serif;display:grid;grid-template-rows:auto auto 1fr auto;overflow:hidden}
+h2{font:800 13px/1.2 Overpass,sans-serif;margin:0 0 8px}
+h3{font:800 15px/1.2 Overpass,sans-serif;margin:14px 0 6px}
+a{color:#7fd1ff}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:#173341;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;min-height:32px}
+button:hover{border-color:#3d6b7d}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+input[type=search],textarea{background:#0a171e;border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:16px}
+.muted{color:var(--muted)}
+.top{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.brand{font:800 17px Overpass,sans-serif;white-space:nowrap}
+.phase{font-size:12px;color:var(--muted)}
+#q{width:240px}
+.top .grow{flex:1}
+.banner{padding:7px 12px;background:#3a2410;color:#ffd7a0;font-size:13px;border-bottom:1px solid #6b4518}
+.banner.live{background:#10331f;color:#b9f5cf;border-color:#1f6b40}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr) 420px;min-height:0}
+.side,.panel{background:var(--panel);overflow:auto;padding:12px}
+.side{border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.panel{border-left:1px solid var(--line)}
+.globe{position:relative;min-height:0}
+#map{position:absolute;inset:0}
+.clock{position:absolute;left:12px;bottom:10px;background:rgba(10,23,30,.85);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}
+.cats{display:grid;gap:2px}
+.cat{display:grid;grid-template-columns:16px 1fr auto;gap:8px;align-items:center;padding:4px 2px;cursor:pointer}
+.cat .sw{width:12px;height:12px;border-radius:50%}
+.cat input{position:absolute;opacity:0;pointer-events:none}
+.cat.off{opacity:.4}
+.list{overflow:auto;flex:1;min-height:120px}
+.item{display:grid;grid-template-columns:10px 1fr;gap:8px;align-items:center;width:100%;text-align:left;background:none;border:0;border-radius:4px;padding:5px 4px;min-height:0}
+.item:hover{background:#173341}
+.item.sel{background:#22465a}
+.item .dot{width:8px;height:8px;border-radius:50%}
+.item small{display:block;color:var(--muted);font-size:12px}
+.opts{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+.badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;background:#173341;border:1px solid var(--line);margin:0 4px 4px 0;white-space:nowrap}
+.badge.warn{border-color:#b7791f;color:#f6c26b}
+dl.kv{display:grid;grid-template-columns:8.5em 1fr;gap:3px 10px;margin:0}
+dl.kv dt{color:var(--muted)}dl.kv dd{margin:0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right;white-space:nowrap}
+.status{display:flex;gap:14px;align-items:center;padding:6px 12px;border-top:1px solid var(--line);background:var(--panel);font-size:13px;color:var(--muted);flex-wrap:wrap}
+.status .speed{margin-left:auto;display:flex;gap:4px}
+.status .speed button{min-height:28px;padding:2px 9px}
+.status .speed button.on{border-color:var(--accent)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:50;padding:16px}
+.modal[hidden]{display:none}
+.modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(640px,100%);display:grid;gap:10px}
+.modal textarea{width:100%;height:220px;font:12px/1.4 ui-monospace,Menlo,monospace}
+.modal .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+@media (max-width:1000px){
+ body{overflow:auto;grid-template-rows:auto auto auto auto}
+ .layout{grid-template-columns:1fr}
+ .globe{height:62vh;order:-1}
+ .side,.panel{border:0;border-top:1px solid var(--line)}
+ #q{width:100%}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/*__PASSES_CSS__*/
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">EO Satellite Planner</div>
+  <div class="phase">Preview · Phase 2: pass predictor</div>
+  <div class="grow"></div>
+  <input id="q" type="search" placeholder="Find a satellite or mission" autocomplete="off">
+  <button id="open-tle" type="button">Load live orbital elements</button>
+</header>
+<div id="banner" class="banner">Illustrative orbits: positions follow typical orbit heights and inclinations, not where the satellites really are. Load live elements from CelesTrak to see real positions.</div>
+
+<main class="layout">
+  <aside class="side">
+    <section><h2>Categories</h2><div id="cats" class="cats"></div></section>
+    <section style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <h2>Satellites <span id="count" class="muted"></span></h2>
+      <div id="list" class="list"></div>
+    </section>
+    <section class="opts">
+      <label><input type="checkbox" id="opt-labels"> Labels on all satellites</label>
+      <button id="clear" type="button">Clear selection</button>
+    </section>
+  </aside>
+  <div class="globe"><div id="map"></div><div id="clock" class="clock"></div></div>
+  <aside class="panel">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="false" data-tab="details">Details</button>
+      <button type="button" role="tab" aria-selected="true" data-tab="passes">Pass predictor</button>
+    </div>
+    <div id="passes-root"></div>
+    <div id="detail" hidden>
+    <h2>Select a satellite</h2>
+    <p class="muted">Click a satellite on the globe or in the list for its orbit, sensors and data links. Shift-click to overlay several ground tracks. Drag the globe to rotate it.</p>
+  </div></aside>
+</main>
+
+<footer class="status">
+  <span id="status">Loading map...</span>
+  <span class="speed">
+    <button type="button" data-speed="1" class="on">1x</button>
+    <button type="button" data-speed="60">60x</button>
+    <button type="button" data-speed="600">600x</button>
+    <button type="button" id="now">Now</button>
+  </span>
+</footer>
+
+<div id="tle-modal" class="modal" hidden>
+  <div class="box" role="dialog" aria-labelledby="tle-title">
+    <h2 id="tle-title" style="font-size:17px">Load live orbital elements</h2>
+    <p class="muted" style="margin:0">Open <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=active&amp;FORMAT=tle" target="_blank" rel="noopener">CelesTrak's active-satellite TLE file</a> in a new tab, select all, copy, and paste it below. You can also drop a saved .tle or .txt file. Satellites are matched by NORAD ID or name.</p>
+    <textarea id="tle-text" placeholder="SENTINEL-2A&#10;1 40697U 15028A   ...&#10;2 40697  98.5...."></textarea>
+    <input id="tle-file" type="file" accept=".tle,.txt,text/plain">
+    <p id="tle-msg" class="muted" style="margin:0"></p>
+    <div class="row"><button type="button" id="tle-cancel">Cancel</button><button type="button" id="tle-load" class="primary">Use these elements</button></div>
+  </div>
+</div>
+
+<script>/*__PASS_ENGINE__*/</script>
+<script>/*__PASSES_UI__*/</script>
+<script>
+{
+const SATS = /*__CATALOGUE__*/[];
+const CATS = ["optical","sar","gnss_r","altimetry","hyperspectral","atmospheric","microwave","other"];
+const LABEL = {optical:"Optical",sar:"SAR",gnss_r:"GNSS-R",altimetry:"Altimetry",hyperspectral:"Hyperspectral",atmospheric:"Atmospheric & weather",microwave:"Microwave & passive",other:"Other EO"};
+const css = getComputedStyle(document.documentElement);
+const COLOR = Object.fromEntries(CATS.map(c => [c, css.getPropertyValue("--c-" + c).trim()]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const D2R = Math.PI / 180, MU = 398600.4418, RE = 6378.137, J2 = 1.08262668e-3;
+
+// ---------------------------------------------------------------- astronomy
+const jdOf = ms => ms / 86400000 + 2440587.5;
+function gmst(ms) {
+  const T = (jdOf(ms) - 2451545) / 36525;
+  const sec = 67310.54841 + (876600 * 3600 + 8640184.812866) * T + 0.093104 * T * T - 6.2e-6 * T ** 3;
+  return (((sec % 86400) + 86400) % 86400) / 240 * D2R;
+}
+function sunRA(ms) {
+  const n = jdOf(ms) - 2451545;
+  const L = (280.460 + 0.9856474 * n) * D2R, g = (357.528 + 0.9856003 * n) * D2R;
+  const lam = L + 1.915 * D2R * Math.sin(g) + 0.020 * D2R * Math.sin(2 * g), eps = (23.439 - 4e-7 * n) * D2R;
+  return Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+}
+function hash(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
+const wrapLon = l => ((l + 540) % 360) - 180;
+
+// ---------------------------------------------------------------- orbits
+const EPOCH = Date.now();
+for (const s of SATS) {
+  const o = s.orbit;
+  if (o.geo_lon !== undefined) { s.ill = { geo: o.geo_lon }; continue; }
+  const a = RE + o.alt, n = Math.sqrt(MU / a ** 3), inc = o.inc * D2R;
+  s.ill = { a, n, inc, alt: o.alt, raanDot: -1.5 * n * J2 * (RE / a) ** 2 * Math.cos(inc),
+    raan0: o.ltan !== undefined ? sunRA(EPOCH) + (o.ltan - 12) * 15 * D2R : hash(s.id) * 2 * Math.PI,
+    u0: hash(s.id + "/u") * 2 * Math.PI };
+}
+const live = {};
+function posIll(s, ms) {
+  const o = s.ill;
+  if (o.geo !== undefined) return { lat: 0, lon: o.geo, alt: 35786 };
+  const dt = (ms - EPOCH) / 1000, u = o.u0 + o.n * dt, om = o.raan0 + o.raanDot * dt;
+  const cu = Math.cos(u), su = Math.sin(u), co = Math.cos(om), so = Math.sin(om), ci = Math.cos(o.inc), si = Math.sin(o.inc);
+  const x = co * cu - so * su * ci, y = so * cu + co * su * ci, z = su * si, g = gmst(ms);
+  const xe = Math.cos(g) * x + Math.sin(g) * y, ye = -Math.sin(g) * x + Math.cos(g) * y;
+  return { lat: Math.asin(z) / D2R, lon: Math.atan2(ye, xe) / D2R, alt: o.alt };
+}
+function posLive(s, ms) {
+  const d = new Date(ms), pv = satellite.propagate(live[s.id], d);
+  if (!pv || !pv.position) return null;
+  const g = satellite.eciToGeodetic(pv.position, satellite.gstime(d));
+  return { lat: satellite.degreesLat(g.latitude), lon: satellite.degreesLong(g.longitude), alt: g.height };
+}
+const pos = (s, ms) => (live[s.id] ? posLive(s, ms) : posIll(s, ms));
+const periodMin = s => (live[s.id] ? 2 * Math.PI / live[s.id].no : s.ill.geo !== undefined ? 1436 : 2 * Math.PI / s.ill.n / 60);
+
+// ---------------------------------------------------------------- state
+const state = { enabled: new Set(CATS), selected: new Set(), focus: null, q: "", speed: 1, sim: Date.now(), real: performance.now(), footprints: [], target: null };
+const byId = Object.fromEntries(SATS.map(s => [s.id, s]));
+const visible = s => state.enabled.has(s.category) && (!state.q || `${s.name} ${s.mission} ${s.agency}`.toLowerCase().includes(state.q));
+
+// ---------------------------------------------------------------- map
+const layout = {
+  margin: { l: 0, r: 0, t: 0, b: 0 }, paper_bgcolor: "rgba(0,0,0,0)", showlegend: false, uirevision: "keep",
+  dragmode: "pan", hoverlabel: { bgcolor: "#10242e", bordercolor: "#3d6b7d", font: { family: "Overpass", color: "#e8efe6" } },
+  geo: { projection: { type: "orthographic", rotation: { lon: 78, lat: 15 } }, bgcolor: "rgba(0,0,0,0)",
+    showland: true, landcolor: "#1d3a44", showocean: true, oceancolor: "#0a1820", showcoastlines: true, coastlinecolor: "#5b7d88",
+    showcountries: true, countrycolor: "#2c4c58", showframe: false, showlakes: false,
+    lataxis: { showgrid: true, gridcolor: "#16303b", dtick: 30 }, lonaxis: { showgrid: true, gridcolor: "#16303b", dtick: 30 } },
+};
+const config = { displayModeBar: false, responsive: true, scrollZoom: true };
+
+function track(s) {
+  const per = periodMin(s), past = [], fut = [];
+  for (let t = -per * 0.5; t <= per * 2; t += 1) {
+    const p = pos(s, state.sim + t * 60000); if (!p) continue;
+    (t <= 0 ? past : fut).push(p);
+    if (t === 0) fut.push(p);
+  }
+  return { past, fut };
+}
+
+function traces() {
+  const out = [];
+  for (const f of state.footprints) {
+    const polys = f.geo.type === "Polygon" ? [f.geo.coordinates] : f.geo.coordinates;
+    for (const poly of polys) out.push({ type: "scattergeo", mode: "lines", fill: "toself", hoverinfo: "skip",
+      lon: poly[0].map(c => c[0]), lat: poly[0].map(c => c[1]), fillcolor: COLOR[f.cat] + (f.strong ? "66" : "22"),
+      line: { color: COLOR[f.cat], width: f.strong ? 2 : 0.6 } });
+  }
+  if (state.target) out.push({ type: "scattergeo", mode: "markers", lon: [state.target.lon], lat: [state.target.lat],
+    hovertext: [`Target ${state.target.lat.toFixed(4)}°, ${state.target.lon.toFixed(4)}°`], hoverinfo: "text",
+    marker: { size: 13, color: "#d6127e", line: { color: "#fff", width: 2 }, symbol: "diamond" } });
+  for (const [id] of [...state.selected].map(i => [i])) {
+    const s = byId[id]; if (!s || !visible(s)) continue;
+    const { past, fut } = track(s);
+    out.push({ type: "scattergeo", mode: "lines", lon: past.map(p => p.lon), lat: past.map(p => p.lat), hoverinfo: "skip",
+      line: { color: COLOR[s.category], width: 1.5, dash: "dot" }, opacity: 0.7 });
+    out.push({ type: "scattergeo", mode: "lines", lon: fut.map(p => p.lon), lat: fut.map(p => p.lat), hoverinfo: "skip",
+      line: { color: COLOR[s.category], width: 2.5 } });
+  }
+  const allLabels = $("opt-labels").checked;
+  for (const c of CATS) {
+    if (!state.enabled.has(c)) continue;
+    const ss = SATS.filter(s => s.category === c && visible(s));
+    const ps = ss.map(s => pos(s, state.sim));
+    const keep = ss.map((s, i) => ps[i] && { s, p: ps[i] }).filter(Boolean);
+    out.push({ type: "scattergeo", mode: "markers+text", lon: keep.map(k => k.p.lon), lat: keep.map(k => k.p.lat),
+      text: keep.map(k => (allLabels || state.selected.has(k.s.id) ? k.s.name : "")), textposition: "top right",
+      textfont: { family: "Overpass", size: 12, color: "#e8efe6" }, customdata: keep.map(k => k.s.id),
+      hovertext: keep.map(k => `${k.s.name}<br>${LABEL[c]} · ${k.s.agency}<br>${k.p.lat.toFixed(2)}°, ${k.p.lon.toFixed(2)}° · ${k.p.alt.toFixed(0)} km${live[k.s.id] ? "" : "<br><i>illustrative position</i>"}`),
+      hoverinfo: "text",
+      marker: { color: COLOR[c], size: keep.map(k => (state.selected.has(k.s.id) ? 12 : 7)),
+        symbol: keep.map(k => (live[k.s.id] ? "circle" : "circle-open")), line: { color: COLOR[c], width: 2 } } });
+  }
+  return out;
+}
+
+const gd = $("map");
+let ready = false;
+function draw() {
+  if (!window.Plotly) { $("status").textContent = "Map library did not load; check your connection."; return; }
+  Plotly.react(gd, traces(), layout, config).then(() => {
+    if (!ready) { ready = true; gd.on("plotly_click", e => { const p = e.points && e.points[0]; if (p && p.customdata) select(p.customdata, e.event && e.event.shiftKey); }); }
+  });
+  const d = new Date(state.sim);
+  $("clock").textContent = d.toISOString().slice(0, 19).replace("T", " ") + " UTC" + (state.speed > 1 ? `  ·  ${state.speed}x` : "");
+}
+
+// ---------------------------------------------------------------- sidebar + detail
+function renderCats() {
+  $("cats").innerHTML = CATS.map(c => `<label class="cat ${state.enabled.has(c) ? "" : "off"}"><input type="checkbox" data-cat="${c}" ${state.enabled.has(c) ? "checked" : ""}>
+    <span class="sw" style="background:${COLOR[c]}"></span><span>${LABEL[c]}</span><span class="muted">${SATS.filter(s => s.category === c).length}</span></label>`).join("");
+}
+function renderList() {
+  const rows = SATS.filter(visible);
+  $("count").textContent = `(${rows.length})`;
+  $("list").innerHTML = rows.map(s => `<button type="button" class="item ${state.selected.has(s.id) ? "sel" : ""}" data-id="${esc(s.id)}">
+    <span class="dot" style="background:${COLOR[s.category]}"></span><span>${esc(s.name)}<small>${esc(s.agency)} · ${esc(s.mission)}</small></span></button>`).join("");
+}
+function showTab(name) {
+  document.querySelectorAll(".tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  $("detail").hidden = name !== "details"; $("passes-root").hidden = name !== "passes";
+}
+document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
+function select(id, additive, quiet) {
+  if (!quiet) showTab("details");
+  if (!additive) state.selected = new Set(state.selected.has(id) && state.selected.size === 1 ? [id] : [id]);
+  else state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
+  state.focus = id;
+  const s = byId[id], p = pos(s, state.sim);
+  if (p && !additive) layout.geo.projection.rotation = { lon: p.lon, lat: Math.max(-60, Math.min(60, p.lat)) }, layout.uirevision = "sel-" + id;
+  renderList(); draw(); detail(s);
+}
+function orbitText(s) {
+  if (live[s.id]) {
+    const r = live[s.id], per = 2 * Math.PI / r.no, a = Math.cbrt(MU * (per * 60 / (2 * Math.PI)) ** 2);
+    return `<dt>NORAD ID</dt><dd>${r.satnum}</dd><dt>Altitude</dt><dd>~${(a - RE).toFixed(0)} km</dd><dt>Inclination</dt><dd>${(r.inclo / D2R).toFixed(2)}°</dd><dt>Period</dt><dd>${per.toFixed(1)} min</dd><dt>Elements</dt><dd>live (pasted)</dd>`;
+  }
+  const o = s.orbit;
+  if (o.geo_lon !== undefined) return `<dt>Orbit</dt><dd>Geostationary, ~${o.geo_lon}° longitude</dd><dt>Elements</dt><dd>illustrative</dd>`;
+  return `<dt>Altitude</dt><dd>~${o.alt} km (typical)</dd><dt>Inclination</dt><dd>${o.inc}°</dd>${o.ltan !== undefined ? `<dt>Orbit type</dt><dd>Sun-synchronous</dd>` : ""}<dt>Elements</dt><dd>illustrative</dd>`;
+}
+function detail(s) {
+  $("detail").innerHTML = `
+    <h2 style="font-size:20px">${esc(s.name)}</h2>
+    <p><span class="badge" style="border-color:${COLOR[s.category]}">${esc(LABEL[s.category])}</span><span class="badge">${esc(s.agency)}</span><span class="badge">${esc(s.status)}</span>
+    ${s.verified ? "" : `<span class="badge warn" title="Specs are approximate until checked against the agency source">unverified specs</span>`}</p>
+    <p>${esc(s.objectives || "")}</p>
+    <h3>Orbit</h3><dl class="kv">${orbitText(s)}</dl>
+    <h3>Sensors and modes</h3>
+    <div style="overflow-x:auto"><table><thead><tr><th>Instrument / mode</th><th>Model</th><th class="num">Swath km</th><th class="num">Res. m</th><th>Light</th></tr></thead><tbody>
+    ${s.modes.map(x => `<tr><td>${esc(x.ins)} · ${esc(x.name)}${x.incidence_deg ? `<br><small class="muted">incidence ${x.incidence_deg.join("–")}°, ${esc(x.look_side)}-looking</small>` : ""}${x.max_off_nadir_deg ? `<br><small class="muted">off-nadir up to ${x.max_off_nadir_deg}°</small>` : ""}</td>
+      <td>${esc(x.model)}</td><td class="num">${x.swath_km ?? "–"}</td><td class="num">${x.resolution_m ?? "–"}</td><td>${x.day_night === "day_only" ? "day" : "day + night"}</td></tr>`).join("")}
+    </tbody></table></div>
+    <h3>Data access</h3>
+    <p><span class="badge">${esc(s.access_class.replace("_", " "))}</span></p>
+    <ul>${s.portals.map(p => `<li><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a></li>`).join("")}</ul>
+    ${s.products.length ? `<p class="muted">Products: ${s.products.map(p => esc(`${p.short_name} (${p.level || ""} ${p.format || ""})`)).join(", ")}</p>` : ""}
+    ${s.acquisition_plans ? `<p><a href="${esc(s.acquisition_plans)}" target="_blank" rel="noopener">Official acquisition plans</a></p>` : ""}
+    ${s.website ? `<p><a href="${esc(s.website)}" target="_blank" rel="noopener">Mission website</a></p>` : ""}`;
+}
+
+// ---------------------------------------------------------------- live elements
+const norm = s => s.toUpperCase().replace(/[\s\-_()]+/g, "");
+function loadTLE(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
+  const sets = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith("1 ") && lines[i + 1] && lines[i + 1].startsWith("2 ")) {
+      const name = i > 0 && !lines[i - 1].startsWith("2 ") && !lines[i - 1].startsWith("1 ") ? lines[i - 1].replace(/^0 /, "") : "";
+      sets.push({ name: name.trim(), l1: lines[i], l2: lines[i + 1] }); i++;
+    }
+  }
+  const byNorad = {}, byName = {};
+  for (const t of sets) { byNorad[parseInt(t.l1.slice(2, 7), 10)] = t; if (t.name) byName[norm(t.name)] = byName[norm(t.name)] || t; }
+  let n = 0;
+  for (const s of SATS) {
+    const t = (s.norad_id && byNorad[s.norad_id]) || s.match.map(m => byName[norm(m)]).find(Boolean);
+    if (!t) continue;
+    const rec = satellite.twoline2satrec(t.l1, t.l2);
+    if (rec.error) continue;
+    live[s.id] = rec; n++;
+  }
+  return { sets: sets.length, matched: n };
+}
+function setBanner() {
+  const n = Object.keys(live).length;
+  if (!n) return;
+  $("banner").className = "banner live";
+  $("banner").textContent = `Live positions for ${n} of ${SATS.length} satellites from your pasted elements (filled markers). Hollow markers are still illustrative.`;
+}
+$("open-tle").onclick = () => { $("tle-modal").hidden = false; $("tle-text").focus(); };
+$("tle-cancel").onclick = () => { $("tle-modal").hidden = true; };
+$("tle-file").onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => { $("tle-text").value = t; }); };
+$("tle-load").onclick = () => {
+  const r = loadTLE($("tle-text").value);
+  if (!r.sets) { $("tle-msg").textContent = "No element sets found. Paste the TLE text (name line, then lines starting 1 and 2)."; return; }
+  $("tle-msg").textContent = `${r.sets} element sets read, ${r.matched} catalogue satellites matched.`;
+  setBanner(); draw(); if (state.focus) detail(byId[state.focus]);
+  setTimeout(() => { $("tle-modal").hidden = true; }, 900);
+};
+
+// ---------------------------------------------------------------- events + clock
+$("cats").addEventListener("change", e => { const c = e.target.dataset.cat; if (!c) return; e.target.checked ? state.enabled.add(c) : state.enabled.delete(c); renderCats(); renderList(); draw(); });
+$("list").addEventListener("click", e => { const b = e.target.closest(".item"); if (b) select(b.dataset.id, e.shiftKey); });
+$("q").addEventListener("input", e => { state.q = e.target.value.toLowerCase().trim(); renderList(); draw(); });
+$("opt-labels").addEventListener("change", draw);
+$("clear").addEventListener("click", () => { state.selected.clear(); renderList(); draw(); });
+document.querySelectorAll("[data-speed]").forEach(b => b.addEventListener("click", () => {
+  state.speed = +b.dataset.speed; document.querySelectorAll("[data-speed]").forEach(x => x.classList.toggle("on", x === b)); }));
+$("now").addEventListener("click", () => { state.sim = Date.now(); draw(); });
+setInterval(() => { const t = performance.now(); state.sim += (t - state.real) * state.speed; state.real = t; draw(); }, 1000);
+
+// ---------------------------------------------------------------- pass predictor
+const engineSats = SATS.map(s => ({ ...s, mode: s.modes.find(m => m.default) || s.modes[0] }));
+const passMap = {
+  clear() { state.footprints = []; },
+  showFootprints(rows) { state.footprints = rows.filter(r => r.footprint && r.usable).slice(0, 150).map(r => ({ geo: r.footprint, cat: r.category })); draw(); },
+  highlight(r) {
+    state.footprints = r.footprint ? [{ geo: r.footprint, cat: r.category, strong: true }] : [];
+    state.sim = Date.parse(r.t_tca); state.speed = 1;
+    document.querySelectorAll("[data-speed]").forEach(x => x.classList.toggle("on", x.dataset.speed === "1"));
+    select(r.asset_id, false, true);
+    layout.geo.projection.rotation = { lon: state.target.lon, lat: Math.max(-60, Math.min(60, state.target.lat)) };
+    layout.uirevision = "pass-" + r.asset_id + r.t_tca; draw();
+  },
+};
+const passes = PassesUI.mount({ root: $("passes-root"), map: passMap, canDownload: false, colors: COLOR, labels: LABEL,
+  compute: async q => {
+    state.target = { lat: q.lat, lon: q.lon };
+    layout.geo.projection.rotation = { lon: q.lon, lat: Math.max(-60, Math.min(60, q.lat)) }; layout.uirevision = "t" + q.lat + q.lon;
+    const nLive = Object.keys(live).length;
+    const res = await PassEngine.compute({ sats: engineSats, pos, q, source: nLive ? `${nLive} live element sets + illustrative orbits` : "illustrative orbits" });
+    const ill = engineSats.filter(s => q.categories.includes(s.category) && !live[s.id]).length;
+    if (ill) res.warnings.unshift(`${ill} satellites use illustrative orbits, so their times are examples, not real predictions. Load live elements for real times.`);
+    return res;
+  } });
+passes.setTarget({ lat: 12.9716, lon: 77.5946 });
+
+renderCats(); renderList(); draw();
+$("status").textContent = `${SATS.length} satellites in ${new Set(SATS.map(s => s.mission_id)).size} missions · catalogue specs approximate until verified`;
+}
+</script>
+</body>
+</html>

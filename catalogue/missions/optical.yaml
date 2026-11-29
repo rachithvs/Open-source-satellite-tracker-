@@ -1,0 +1,122 @@
+# Optical multispectral missions. Values approximate unless verified: true.
+- id: sentinel-2
+  name: Sentinel-2
+  agency: ESA
+  status: active
+  category: optical
+  subcategory: multispectral
+  objectives: High-resolution multispectral imaging of land and coastal waters (vegetation, agriculture, land cover).
+  website: https://sentiwiki.copernicus.eu/web/s2-mission
+  satellites:
+    - {name: Sentinel-2A, norad_id: 40697, match: [SENTINEL-2A]}
+    - {name: Sentinel-2B, norad_id: 42063, match: [SENTINEL-2B]}
+    - {name: Sentinel-2C, match: [SENTINEL-2C]}
+  instruments:
+    - name: MSI
+      modes:
+        - {name: Nominal, model: swath, swath_km: 290, resolution_m: 10, day_night: day_only, default: true}
+  data:
+    access_class: open
+    portals:
+      - {name: Copernicus Data Space Ecosystem, url: https://dataspace.copernicus.eu}
+      - {name: Microsoft Planetary Computer, url: https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a}
+    products:
+      - {short_name: S2_MSI_L1C, level: L1C, format: SAFE/JP2}
+      - {short_name: S2_MSI_L2A, level: L2A, format: SAFE/JP2, cog: true}
+  acquisition_plans: https://sentinels.copernicus.eu/copernicus/sentinel-2/acquisition-plans
+  verified: false
+
+- id: landsat
+  name: Landsat 8 and 9
+  agency: USGS/NASA
+  status: active
+  category: optical
+  subcategory: multispectral
+  objectives: Continuous medium-resolution land imaging with thermal bands; 50+ year record.
+  website: https://www.usgs.gov/landsat-missions
+  satellites:
+    - {name: Landsat 8, norad_id: 39084, match: [LANDSAT 8]}
+    - {name: Landsat 9, norad_id: 49260, match: [LANDSAT 9]}
+  instruments:
+    - name: OLI + TIRS
+      modes:
+        - {name: Nominal, model: swath, swath_km: 185, resolution_m: 30, day_night: day_only, default: true}
+  data:
+    access_class: open
+    portals:
+      - {name: USGS EarthExplorer, url: https://earthexplorer.usgs.gov}
+      - {name: Microsoft Planetary Computer, url: https://planetarycomputer.microsoft.com/dataset/landsat-c2-l2}
+    products:
+      - {short_name: LC09_L2SP, level: L2, format: COG}
+  verified: false
+
+- id: resourcesat-2
+  name: Resourcesat-2 / 2A
+  agency: ISRO
+  status: active
+  category: optical
+  subcategory: multispectral
+  objectives: Natural resource monitoring with three-tier imaging (LISS-IV, LISS-III, AWiFS).
+  website: https://www.isro.gov.in
+  satellites:
+    - {name: Resourcesat-2, norad_id: 37387, match: [RESOURCESAT-2, RESOURCESAT 2]}
+    - {name: Resourcesat-2A, norad_id: 41877, match: [RESOURCESAT-2A, RESOURCESAT 2A]}
+  instruments:
+    - name: LISS-III
+      modes:
+        - {name: LISS-III, model: swath, swath_km: 141, resolution_m: 23.5, day_night: day_only, default: true}
+    - name: AWiFS
+      modes:
+        - {name: AWiFS, model: swath, swath_km: 740, resolution_m: 56, day_night: day_only}
+    - name: LISS-IV
+      modes:
+        - {name: LISS-IV, model: tasking, swath_km: 70, max_off_nadir_deg: 26, resolution_m: 5.8, day_night: day_only}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: ISRO Bhoonidhi, url: https://bhoonidhi.nrsc.gov.in}
+  verified: false
+
+- id: modis
+  name: Terra and Aqua (MODIS)
+  agency: NASA
+  status: extended
+  category: optical
+  subcategory: wide-swath
+  objectives: Daily global land, ocean and atmosphere observation. Orbits are drifting late in life.
+  website: https://modis.gsfc.nasa.gov
+  satellites:
+    - {name: Terra, norad_id: 25994, match: [TERRA]}
+    - {name: Aqua, norad_id: 27424, match: [AQUA]}
+  instruments:
+    - name: MODIS
+      modes:
+        - {name: Nominal, model: swath, swath_km: 2330, resolution_m: 250, day_night: day_only, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA LAADS DAAC, url: https://ladsweb.modaps.eosdis.nasa.gov}
+      - {name: NASA Earthdata Search, url: https://search.earthdata.nasa.gov}
+  verified: false
+
+- id: viirs
+  name: Suomi NPP, NOAA-20, NOAA-21 (VIIRS)
+  agency: NOAA/NASA
+  status: active
+  category: optical
+  subcategory: wide-swath
+  objectives: Operational weather and environmental imaging, including night lights and fires.
+  website: https://www.nesdis.noaa.gov/our-satellites/currently-flying/joint-polar-satellite-system
+  satellites:
+    - {name: Suomi NPP, norad_id: 37849, match: [SUOMI NPP, NPP]}
+    - {name: NOAA-20, norad_id: 43013, match: [NOAA 20]}
+    - {name: NOAA-21, norad_id: 54234, match: [NOAA 21]}
+  instruments:
+    - name: VIIRS
+      modes:
+        - {name: Nominal, model: swath, swath_km: 3040, resolution_m: 375, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA Earthdata Search, url: https://search.earthdata.nasa.gov}
+  verified: false

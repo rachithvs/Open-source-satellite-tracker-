@@ -1,0 +1,32 @@
+# Phase 0-2 need only the `app` service: catalogue comes from YAML, elements are cached on disk.
+# `db` (PostGIS) and `redis` are provisioned now for Phase 3+ (data discovery, downloads, accounts).
+services:
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports: ["8000:8000"]
+    volumes:
+      - ./data:/data
+      - ./catalogue:/app/catalogue:ro
+    restart: unless-stopped
+
+  db:
+    image: postgis/postgis:16-3.4
+    profiles: ["full"]
+    environment:
+      POSTGRES_DB: satplat
+      POSTGRES_USER: satplat
+      POSTGRES_PASSWORD: change-me
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports: ["5432:5432"]
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["full"]
+    ports: ["6379:6379"]
+
+volumes:
+  pgdata:

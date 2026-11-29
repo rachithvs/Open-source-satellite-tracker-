@@ -1,0 +1,31 @@
+# Typical orbit parameters per mission, used ONLY by the illustrative preview when no live elements
+# are loaded. Approximate; phases along the orbit are arbitrary. ltan = local time of ascending node (h).
+sentinel-2: {alt: 786, inc: 98.6, ltan: 22.5}
+landsat: {alt: 705, inc: 98.2, ltan: 22.0}
+resourcesat-2: {alt: 817, inc: 98.7, ltan: 22.5}
+modis: {alt: 705, inc: 98.2, ltan: 22.5}
+viirs: {alt: 824, inc: 98.7, ltan: 13.5}
+sentinel-1: {alt: 693, inc: 98.18, ltan: 18.0}
+nisar: {alt: 747, inc: 98.4, ltan: 18.0}
+eos-04: {alt: 529, inc: 97.5, ltan: 18.0}
+saocom: {alt: 620, inc: 97.9, ltan: 18.0}
+sentinel-6: {alt: 1336, inc: 66.0}
+jason-3: {alt: 1336, inc: 66.0}
+sentinel-3-altimetry: {alt: 814, inc: 98.6, ltan: 22.0}
+cryosat-2: {alt: 717, inc: 92.0}
+saral: {alt: 800, inc: 98.5, ltan: 18.0}
+swot: {alt: 891, inc: 77.6}
+icesat-2: {alt: 496, inc: 92.0}
+cygnss: {alt: 500, inc: 35.0}
+enmap: {alt: 653, inc: 97.96, ltan: 23.0}
+prisma: {alt: 615, inc: 97.85, ltan: 22.5}
+emit: {alt: 420, inc: 51.6}
+pace: {alt: 676, inc: 98.0, ltan: 13.0}
+sentinel-5p: {alt: 824, inc: 98.7, ltan: 13.5}
+metop: {alt: 817, inc: 98.7, ltan: 21.5}
+geo-weather: {geo_lon: {GOES-19: -75.2, GOES-18: -137.0, Himawari-9: 140.7, INSAT-3DR: 74.0, INSAT-3DS: 82.0}}
+smap: {alt: 685, inc: 98.1, ltan: 18.0}
+gcom-w: {alt: 700, inc: 98.2, ltan: 13.5}
+sentinel-3-optical: {alt: 814, inc: 98.6, ltan: 22.0}
+eos-06: {alt: 740, inc: 98.3, ltan: 24.0}
+grace-fo: {alt: 490, inc: 89.0}

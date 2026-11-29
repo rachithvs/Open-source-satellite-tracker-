@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EO Satellite Planner preview</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js@2.35.2/dist/plotly-geo-assets.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<style>
+/*
+VOICE    precise instrument panel for researchers; calm, dense, legible
+IDEA     survey map at night: legend margins framing a full-bleed globe
+PICTURE  the rotating orthographic globe with live satellites and tracks
+COLOUR   deep sea #0d1c24, land #1d3a44, ink #e8efe6, route magenta #d6127e, category hues for data
+TYPE     Overpass 800 headings, Overpass UI
+LAYOUT   top bar; sidebar | globe | details; status bar. Stacks below 1000px: globe, panel, sidebar
+*/
+:root{color-scheme:dark;--bg:#0d1c24;--panel:#10242e;--line:#1f3a47;--ink:#e8efe6;--muted:#93aab1;--accent:#d6127e;
+--c-optical:#f2c14e;--c-sar:#4ea8de;--c-gnss_r:#c77dff;--c-altimetry:#56cfe1;--c-hyperspectral:#ff6b9a;--c-atmospheric:#a7c957;--c-microwave:#ff9f1c;--c-other:#b8c0cc}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 Overpass,system-ui,sans-serif;display:grid;grid-template-rows:auto auto 1fr auto;overflow:hidden}
+h2{font:800 13px/1.2 Overpass,sans-serif;margin:0 0 8px}
+h3{font:800 15px/1.2 Overpass,sans-serif;margin:14px 0 6px}
+a{color:#7fd1ff}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:#173341;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;min-height:32px}
+button:hover{border-color:#3d6b7d}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+input[type=search],textarea{background:#0a171e;border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:16px}
+.muted{color:var(--muted)}
+.top{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.brand{font:800 17px Overpass,sans-serif;white-space:nowrap}
+.phase{font-size:12px;color:var(--muted)}
+#q{width:240px}
+.top .grow{flex:1}
+.banner{padding:7px 12px;background:#3a2410;color:#ffd7a0;font-size:13px;border-bottom:1px solid #6b4518}
+.banner.live{background:#10331f;color:#b9f5cf;border-color:#1f6b40}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr) 420px;min-height:0}
+.side,.panel{background:var(--panel);overflow:auto;padding:12px}
+.side{border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.panel{border-left:1px solid var(--line)}
+.globe{position:relative;min-height:0}
+#map{position:absolute;inset:0}
+.clock{position:absolute;left:12px;bottom:10px;background:rgba(10,23,30,.85);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}
+.cats{display:grid;gap:2px}
+.cat{display:grid;grid-template-columns:16px 1fr auto;gap:8px;align-items:center;padding:4px 2px;cursor:pointer}
+.cat .sw{width:12px;height:12px;border-radius:50%}
+.cat input{position:absolute;opacity:0;pointer-events:none}
+.cat.off{opacity:.4}
+.list{overflow:auto;flex:1;min-height:120px}
+.item{display:grid;grid-template-columns:10px 1fr;gap:8px;align-items:center;width:100%;text-align:left;background:none;border:0;border-radius:4px;padding:5px 4px;min-height:0}
+.item:hover{background:#173341}
+.item.sel{background:#22465a}
+.item .dot{width:8px;height:8px;border-radius:50%}
+.item small{display:block;color:var(--muted);font-size:12px}
+.opts{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+.badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;background:#173341;border:1px solid var(--line);margin:0 4px 4px 0;white-space:nowrap}
+.badge.warn{border-color:#b7791f;color:#f6c26b}
+dl.kv{display:grid;grid-template-columns:8.5em 1fr;gap:3px 10px;margin:0}
+dl.kv dt{color:var(--muted)}dl.kv dd{margin:0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right;white-space:nowrap}
+.status{display:flex;gap:14px;align-items:center;padding:6px 12px;border-top:1px solid var(--line);background:var(--panel);font-size:13px;color:var(--muted);flex-wrap:wrap}
+.status .speed{margin-left:auto;display:flex;gap:4px}
+.status .speed button{min-height:28px;padding:2px 9px}
+.status .speed button.on{border-color:var(--accent)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:50;padding:16px}
+.modal[hidden]{display:none}
+.modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(640px,100%);display:grid;gap:10px}
+.modal textarea{width:100%;height:220px;font:12px/1.4 ui-monospace,Menlo,monospace}
+.modal .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+@media (max-width:1000px){
+ body{overflow:auto;grid-template-rows:auto auto auto auto}
+ .layout{grid-template-columns:1fr}
+ .globe{height:62vh;order:-1}
+ .side,.panel{border:0;border-top:1px solid var(--line)}
+ #q{width:100%}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Pass predictor panel (shared by the app and the preview) */
+.tabs{display:flex;gap:4px;margin:-12px -12px 12px;padding:8px 12px 0;border-bottom:1px solid var(--line);position:sticky;top:-12px;background:var(--panel);z-index:2}
+.tabs button{border-radius:6px 6px 0 0;border-bottom:0;background:none;min-height:34px}
+.tabs button[aria-selected=true]{background:#173341;border-color:var(--line);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
+.pp-form{display:grid;gap:10px}
+.pp-form label{display:grid;gap:3px;font-size:13px;color:var(--muted)}
+.pp-form input[type=number],.pp-form input[type=datetime-local],.pp-form select{background:#0a171e;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:16px;color:var(--ink);width:100%}
+.pp-row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.pp-row>label{flex:1 1 120px}
+.pp-row .grow{flex:1}
+.pp-hint{margin:-4px 0 0;font-size:12px}
+.pp-cats{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px}
+.pp-cats legend{font-size:13px;color:var(--muted);padding:0 4px}
+.pp-chip{display:inline-flex!important;align-items:center;gap:6px;grid-template-columns:none!important;color:var(--ink)!important;background:#0a171e;border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 6px;cursor:pointer;font-size:13px}
+.pp-chip .sw,.pp-group .sw{width:10px;height:10px;border-radius:50%;display:inline-block}
+.pp-chip input{margin:0}
+.pp-cats .pp-row{width:100%}
+.pp-cats .pp-row button{min-height:28px;padding:2px 10px}
+label.pp-check{display:flex!important;gap:8px;align-items:center;color:var(--ink)!important}
+.pp-out{margin-top:14px;display:grid;gap:10px}
+.pp-err{color:#ff9f9f}
+.pp-sum{font-size:14px}
+.pp-warn,.pp-ov{background:#1c2a20;border:1px solid #2f4a37;border-radius:6px;padding:6px 10px;font-size:13px}
+.pp-warn{background:#2e2414;border-color:#5c4520}
+.pp-warn ul,.pp-ov ul{margin:6px 0 0;padding-left:18px}
+.pp-next{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}
+.pp-next-c{border-left:3px solid;padding:4px 8px;background:#0a171e;border-radius:4px;display:grid}
+.pp-next-c span{font-size:12px;color:var(--muted)}
+.pp-next-c small{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp-tl{width:100%;height:auto;display:block;background:#0a171e;border-radius:6px;padding:4px}
+.pp-tl rect{cursor:pointer}
+.pp-tools select{background:#0a171e;border:1px solid var(--line);border-radius:6px;padding:5px 8px;color:var(--ink)}
+.pp-tools label{display:flex!important;gap:6px;align-items:center;flex:none!important}
+.pp-group summary{cursor:pointer;font-weight:600;padding:4px 0;display:flex;gap:8px;align-items:center}
+.pp-tbl{overflow-x:auto}
+.pp-tbl tr[data-key]{cursor:pointer}
+.pp-tbl tr[data-key]:hover{background:#173341}
+.pp-tbl tr.on{background:#22465a}
+.pp-tbl tr.dim{opacity:.55}
+.pp-tbl tr.note td{border-top:0;padding-top:0}
+.pp-tbl td small{font-size:12px}
+.pp-foot{font-size:12px}
+.pp-tools{align-items:center}
+.pp-tools button{min-height:30px;padding:3px 10px}
+.pp-tbl td:nth-child(2){white-space:nowrap}
+
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">EO Satellite Planner</div>
+  <div class="phase">Preview · Phase 2: pass predictor</div>
+  <div class="grow"></div>
+  <input id="q" type="search" placeholder="Find a satellite or mission" autocomplete="off">
+  <button id="open-tle" type="button">Load live orbital elements</button>
+</header>
+<div id="banner" class="banner">Illustrative orbits: positions follow typical orbit heights and inclinations, not where the satellites really are. Load live elements from CelesTrak to see real positions.</div>
+
+<main class="layout">
+  <aside class="side">
+    <section><h2>Categories</h2><div id="cats" class="cats"></div></section>
+    <section style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <h2>Satellites <span id="count" class="muted"></span></h2>
+      <div id="list" class="list"></div>
+    </section>
+    <section class="opts">
+      <label><input type="checkbox" id="opt-labels"> Labels on all satellites</label>
+      <button id="clear" type="button">Clear selection</button>
+    </section>
+  </aside>
+  <div class="globe"><div id="map"></div><div id="clock" class="clock"></div></div>
+  <aside class="panel">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="false" data-tab="details">Details</button>
+      <button type="button" role="tab" aria-selected="true" data-tab="passes">Pass predictor</button>
+    </div>
+    <div id="passes-root"></div>
+    <div id="detail" hidden>
+    <h2>Select a satellite</h2>
+    <p class="muted">Click a satellite on the globe or in the list for its orbit, sensors and data links. Shift-click to overlay several ground tracks. Drag the globe to rotate it.</p>
+  </div></aside>
+</main>
+
+<footer class="status">
+  <span id="status">Loading map...</span>
+  <span class="speed">
+    <button type="button" data-speed="1" class="on">1x</button>
+    <button type="button" data-speed="60">60x</button>
+    <button type="button" data-speed="600">600x</button>
+    <button type="button" id="now">Now</button>
+  </span>
+</footer>
+
+<div id="tle-modal" class="modal" hidden>
+  <div class="box" role="dialog" aria-labelledby="tle-title">
+    <h2 id="tle-title" style="font-size:17px">Load live orbital elements</h2>
+    <p class="muted" style="margin:0">Open <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=active&amp;FORMAT=tle" target="_blank" rel="noopener">CelesTrak's active-satellite TLE file</a> in a new tab, select all, copy, and paste it below. You can also drop a saved .tle or .txt file. Satellites are matched by NORAD ID or name.</p>
+    <textarea id="tle-text" placeholder="SENTINEL-2A&#10;1 40697U 15028A   ...&#10;2 40697  98.5...."></textarea>
+    <input id="tle-file" type="file" accept=".tle,.txt,text/plain">
+    <p id="tle-msg" class="muted" style="margin:0"></p>
+    <div class="row"><button type="button" id="tle-cancel">Cancel</button><button type="button" id="tle-load" class="primary">Use these elements</button></div>
+  </div>
+</div>
+
+<script>/* In-browser pass engine: a JavaScript port of backend/satplat/orbit/passes.py.
+   Used by the preview page (no server) and available as an offline fallback.
+   PassEngine.compute({ sats, pos, q }) -> result with the /api/v1/passes JSON shape.
+   - sats: [{ id, name, mission, agency, category, status, access_class, mode }]
+   - pos(sat, ms) -> { lat, lon, alt } (deg, deg, km) or null                                  */
+window.PassEngine = (() => {
+  const R = 6371.0088, D2R = Math.PI / 180, STEP_S = 60, MARGINAL_KM = 5;
+  const LABELS = { optical: "Optical", sar: "SAR", gnss_r: "GNSS-R", altimetry: "Altimetry", hyperspectral: "Hyperspectral",
+    atmospheric: "Atmospheric & weather", microwave: "Microwave & passive", other: "Other EO" };
+  const CATS = Object.keys(LABELS);
+
+  function hav(la1, lo1, la2, lo2) {
+    const p1 = la1 * D2R, p2 = la2 * D2R, dp = p2 - p1, dl = (lo2 - lo1) * D2R;
+    const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
+  }
+  function bearing(la1, lo1, la2, lo2) {
+    const p1 = la1 * D2R, p2 = la2 * D2R, dl = (lo2 - lo1) * D2R;
+    return ((Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) / D2R) + 360) % 360;
+  }
+  function dest(la, lo, brg, d) {
+    const p1 = la * D2R, l1 = lo * D2R, b = brg * D2R, a = d / R;
+    const p2 = Math.asin(Math.sin(p1) * Math.cos(a) + Math.cos(p1) * Math.sin(a) * Math.cos(b));
+    const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(a) * Math.cos(p1), Math.cos(a) - Math.sin(p1) * Math.sin(p2));
+    return [((l2 / D2R + 540) % 360) - 180, p2 / D2R];
+  }
+  const grInc = (inc, h) => { const th = inc * D2R, al = Math.asin(R * Math.sin(th) / (R + h)); return R * (th - al); };
+  const grOff = (off, h) => { const a = off * D2R, s = (R + h) / R * Math.sin(a); if (s >= 1) return R * Math.acos(R / (R + h)); return R * (Math.asin(s) - a); };
+  const incAt = (g, h) => { const gam = g / R, rs = R + h, rho = Math.sqrt(R * R + rs * rs - 2 * R * rs * Math.cos(gam)); return (Math.asin(Math.min(1, R * Math.sin(gam) / rho)) + gam) / D2R; };
+
+  function reach(m, h, tol) {
+    if (m.model === "nadir" && tol) return [0, tol, "both"];
+    if (["swath", "nadir", "specular"].includes(m.model)) return [0, (m.swath_km || 10) / 2, "both"];
+    if (m.model === "access") {
+      const [n, f] = m.ground_range_km || [grInc(m.incidence_deg[0], h), grInc(m.incidence_deg[1], h)];
+      return [n, f, m.look_side];
+    }
+    if (m.model === "tasking") return [0, grOff(m.max_off_nadir_deg || 20, h) + (m.swath_km || 0) / 2, "both"];
+    return [0, 0, "both"];
+  }
+  const METHOD = { swath: "swath_geometric", nadir: "nadir_track", access: "access_geometric", tasking: "access_tasking", specular: "specular_envelope_approx", geo: "geostationary" };
+
+  // sun elevation (Astronomical Almanac low precision) and GMST (IAU-82)
+  const jd = ms => ms / 864e5 + 2440587.5;
+  function gmst(ms) { const T = (jd(ms) - 2451545) / 36525; const s = 67310.54841 + (876600 * 3600 + 8640184.812866) * T + 0.093104 * T * T - 6.2e-6 * T ** 3; return (((s % 86400) + 86400) % 86400) / 240 * D2R; }
+  function sunEl(ms, lat, lon) {
+    const n = jd(ms) - 2451545, L = (280.46 + 0.9856474 * n) * D2R, g = (357.528 + 0.9856003 * n) * D2R;
+    const lam = L + 1.915 * D2R * Math.sin(g) + 0.02 * D2R * Math.sin(2 * g), eps = (23.439 - 4e-7 * n) * D2R;
+    const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+    const ha = gmst(ms) + lon * D2R - ra, p = lat * D2R;
+    return Math.asin(Math.sin(p) * Math.sin(dec) + Math.cos(p) * Math.cos(dec) * Math.cos(ha)) / D2R;
+  }
+  // elevation and range from an observer, spherical Earth (ample for pass windows)
+  function look(p, lat, lon) {
+    const v = (la, lo, r) => [r * Math.cos(la * D2R) * Math.cos(lo * D2R), r * Math.cos(la * D2R) * Math.sin(lo * D2R), r * Math.sin(la * D2R)];
+    const s = v(p.lat, p.lon, R + p.alt), o = v(lat, lon, R), d = [s[0] - o[0], s[1] - o[1], s[2] - o[2]];
+    const rng = Math.hypot(...d), up = (d[0] * o[0] + d[1] * o[1] + d[2] * o[2]) / R;
+    return { el: Math.asin(up / rng) / D2R, rng };
+  }
+  const iso = ms => new Date(ms).toISOString().slice(0, 19) + "Z";
+
+  function refine(sat, pos, msC, q) {
+    const pts = [];
+    for (let t = -90; t <= 90; t++) pts.push(pos(sat, msC + t * 1000));
+    if (pts.some(p => !p)) return null;
+    const d = pts.map(p => hav(q.lat, q.lon, p.lat, p.lon));
+    let k = 0; for (let i = 1; i < d.length; i++) if (d[i] < d[k]) k = i;
+    if (k === 0 || k === d.length - 1) return null;
+    const m = sat.mode, p = pts[k], x = d[k], h = p.alt;
+    const [inner, outer, rule] = reach(m, h, q.nadir_tolerance_km);
+    const trk = bearing(pts[k - 1].lat, pts[k - 1].lon, pts[k + 1].lat, pts[k + 1].lon);
+    const diff = ((bearing(p.lat, p.lon, q.lat, q.lon) - trk + 540) % 360) - 180;
+    const side = x < 0.5 ? "nadir" : diff > 0 ? "right" : "left";
+    if (!(x >= inner && x <= outer && (rule === "both" || side === rule || side === "nadir"))) return null;
+    const ms = msC + (k - 90) * 1000;
+    const sun = sunEl(ms, q.lat, q.lon);
+    let usable = true, reason = "ok";
+    if (m.day_night === "day_only" && sun < q.sun_min_deg) { usable = false; reason = `sun ${sun.toFixed(0)} deg below ${q.sun_min_deg} deg (optical needs daylight)`; }
+    if (m.model === "tasking" && usable) reason = "possible only if the satellite is tasked";
+    // horizon pass around TCA (10 s over +-20 min)
+    const els = []; for (let t = -1200; t <= 1200; t += 10) { const pp = pos(sat, ms + t * 1000); els.push(pp ? look(pp, q.lat, q.lon) : { el: -90, rng: Infinity }); }
+    const c = 120; let a = c, b = c;
+    const maxEl = Math.max(...els.map(e => e.el)), minR = Math.min(...els.map(e => e.rng));
+    let aos = null, los = null, dur = null;
+    if (els[c].el >= q.min_elevation_deg) {
+      while (a > 0 && els[a - 1].el >= q.min_elevation_deg) a--;
+      while (b < els.length - 1 && els[b + 1].el >= q.min_elevation_deg) b++;
+      aos = iso(ms + (a - c) * 10000); los = iso(ms + (b - c) * 10000); dur = (b - a) * 10;
+    }
+    const marginal = Math.min(Math.abs(x - outer), inner > 0 ? Math.abs(x - inner) : Infinity) < MARGINAL_KM;
+    return {
+      asset_id: sat.id, mode: m.name, method: METHOD[m.model], t_tca: iso(ms), t_aos: aos, t_los: los, duration_s: dur,
+      max_elevation_deg: +maxEl.toFixed(1), min_range_km: +minR.toFixed(1), cross_track_km: +x.toFixed(1), side,
+      direction: pts[k + 1].lat > pts[k - 1].lat ? "ascending" : "descending",
+      incidence_deg: ["access", "tasking"].includes(m.model) ? +incAt(x, h).toFixed(1) : null,
+      sun_elevation_deg: +sun.toFixed(1), usable, reason, marginal, tasking: m.model === "tasking",
+      footprint: q.footprints ? footprint(sat, pos, ms, h, q.nadir_tolerance_km) : null,
+    };
+  }
+
+  function footprint(sat, pos, ms, h, tol) {
+    const pts = []; for (let t = -90; t <= 90; t += 10) { const p = pos(sat, ms + t * 1000); if (p) pts.push(p); }
+    if (pts.length < 3) return null;
+    const brg = pts.map((p, i) => i < pts.length - 1 ? bearing(p.lat, p.lon, pts[i + 1].lat, pts[i + 1].lon) : null);
+    brg[brg.length - 1] = brg[brg.length - 2];
+    const [inner, outer, rule] = reach(sat.mode, h, tol);
+    const bands = ["swath", "nadir", "specular", "tasking"].includes(sat.mode.model) ? [[-outer, outer]]
+      : ({ both: [-1, 1], right: [1], left: [-1] }[rule]).map(s => (s > 0 ? [inner, outer] : [-outer, -inner]));
+    const off = (p, b, d) => dest(p.lat, p.lon, b + (d >= 0 ? 90 : -90), Math.abs(d));
+    const unwrap = ring => { const o = [ring[0]]; for (let i = 1; i < ring.length; i++) { let [lo, la] = ring[i]; const pv = o[o.length - 1][0]; while (lo - pv > 180) lo -= 360; while (lo - pv < -180) lo += 360; o.push([lo, la]); } return o; };
+    const polys = bands.map(([lo, hi]) => { const L = pts.map((p, i) => off(p, brg[i], lo)), Rr = pts.map((p, i) => off(p, brg[i], hi)); return [unwrap([...L, ...Rr.reverse(), L[0]])]; });
+    return polys.length === 1 ? { type: "Polygon", coordinates: polys[0] } : { type: "MultiPolygon", coordinates: polys };
+  }
+
+  function geoEvent(sat, pos, q, msStart, msEnd) {
+    const p = pos(sat, msStart); if (!p) return null;
+    const { el, rng } = look(p, q.lat, q.lon);
+    if (el < (sat.mode.min_elevation_deg ?? 10)) return null;
+    return { asset_id: sat.id, mode: sat.mode.name, method: "geostationary", t_tca: iso(msStart), t_aos: iso(msStart), t_los: iso(msEnd),
+      duration_s: (msEnd - msStart) / 1000, max_elevation_deg: +el.toFixed(1), min_range_km: +rng.toFixed(1), cross_track_km: 0, side: "n/a",
+      direction: "n/a", incidence_deg: null, sun_elevation_deg: +sunEl(msStart, q.lat, q.lon).toFixed(1), usable: true,
+      reason: "continuous coverage from geostationary orbit", marginal: false, tasking: false, footprint: null };
+  }
+
+  async function compute({ sats, pos, q, source }) {
+    const t0 = performance.now();
+    const msStart = new Date(q.start).getTime(), msEnd = msStart + q.days * 864e5;
+    const cats = new Set(q.categories), events = [], warnings = new Set();
+    const chosen = sats.filter(s => cats.has(s.category));
+    for (let si = 0; si < chosen.length; si++) {
+      const s = chosen[si], m = s.mode;
+      if (s.status === "ending") warnings.add(`${s.mission}: mission is ending; check status before planning`);
+      if (m.model === "none" || (m.model === "tasking" && !q.include_tasking)) continue;
+      if (m.model === "geo") { const ev = geoEvent(s, pos, q, msStart, msEnd); if (ev) events.push(ev); continue; }
+      const n = Math.floor((msEnd - msStart) / (STEP_S * 1000)) + 1, d = new Float64Array(n);
+      let altSum = 0, altN = 0;
+      for (let i = 0; i < n; i++) { const p = pos(s, msStart + i * STEP_S * 1000); d[i] = p ? hav(q.lat, q.lon, p.lat, p.lon) : Infinity; if (p) { altSum += p.alt; altN++; } }
+      const [, outer] = reach(m, altN ? altSum / altN : 700, q.nadir_tolerance_km), slack = 7.8 * STEP_S / 2 + 20;
+      let last = -Infinity;
+      for (let i = 1; i < n - 1; i++) {
+        if (!(d[i] <= d[i - 1] && d[i] <= d[i + 1] && d[i] < outer + slack)) continue;
+        const ms = msStart + i * STEP_S * 1000;
+        if (ms - last < 240000) continue;
+        const ev = refine(s, pos, ms, q);
+        if (!ev) continue;
+        last = ms;
+        if (ev.usable || !q.usable_only) events.push(ev);
+      }
+      if (si % 4 === 3) await new Promise(r => setTimeout(r, 0)); // keep the page responsive
+    }
+    events.sort((a, b) => a.t_tca.localeCompare(b.t_tca));
+    const byId = Object.fromEntries(sats.map(s => [s.id, s]));
+    const groups = Object.fromEntries(CATS.filter(c => cats.has(c)).map(c => [c, []]));
+    for (const e of events) {
+      const s = byId[e.asset_id];
+      groups[s.category].push({ ...e, name: s.name, mission: s.mission, agency: s.agency, category: s.category,
+        resolution_m: s.mode.resolution_m ?? null, access_class: s.access_class, elements_epoch: s.elements_epoch || null });
+    }
+    // overlaps: different satellites within 1 hour
+    const ev = events.filter(e => e.usable && e.method !== "geostationary"), ov = [];
+    for (let i = 0; i < ev.length;) {
+      let j = i; const ti = Date.parse(ev[i].t_tca);
+      while (j + 1 < ev.length && Date.parse(ev[j + 1].t_tca) - ti <= 3600e3) j++;
+      const ids = [...new Set(ev.slice(i, j + 1).map(e => e.asset_id))].sort();
+      if (ids.length > 1) ov.push({ start: ev[i].t_tca, end: ev[j].t_tca, assets: ids });
+      i = j + 1;
+    }
+    return { query: { ...q, end: new Date(msEnd).toISOString() }, computed_at: new Date().toISOString(),
+      compute_seconds: +((performance.now() - t0) / 1000).toFixed(2), elements_source: source || "in-browser",
+      category_labels: LABELS, groups, count: events.length, overlaps: ov, warnings: [...warnings].sort() };
+  }
+  return { compute };
+})();
+</script>
+<script>/* Pass predictor panel. Framework-free; used by the Cesium app and the preview page.
+   PassesUI.mount({ root, compute, map, canDownload, getTarget, colors, labels })
+   - compute(query) -> Promise<result>  (result has the /api/v1/passes JSON shape)
+   - map: { showFootprints(rows), highlight(row), clear() }                                    */
+window.PassesUI = (() => {
+  const CATS = ["optical", "sar", "gnss_r", "altimetry", "hyperspectral", "atmospheric", "microwave", "other"];
+  const DEFAULT_CATS = ["sar", "optical", "hyperspectral", "gnss_r", "altimetry"];
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtLocal = iso => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  const fmtUTC = iso => iso.slice(0, 16).replace("T", " ") + " UTC";
+  const SORTS = {
+    next: (a, b) => a.t_tca.localeCompare(b.t_tca),
+    elevation: (a, b) => b.max_elevation_deg - a.max_elevation_deg,
+    resolution: (a, b) => (a.resolution_m ?? 1e9) - (b.resolution_m ?? 1e9),
+    xtrack: (a, b) => a.cross_track_km - b.cross_track_km,
+  };
+
+  function mount(opt) {
+    const { root, compute, map, colors, labels } = opt;
+    let result = null, sort = "next", activeKey = null;
+    root.innerHTML = `
+      <form class="pp-form" novalidate>
+        <div class="pp-row">
+          <label>Latitude<input name="lat" type="number" step="any" min="-90" max="90" required></label>
+          <label>Longitude<input name="lon" type="number" step="any" min="-180" max="180" required></label>
+        </div>
+        <p class="muted pp-hint">Click the globe or search a place to fill these.</p>
+        <label>Window
+          <select name="window">
+            <option value="1">Next 24 hours</option><option value="3">Next 3 days</option>
+            <option value="7" selected>Next 7 days</option><option value="15">Next 15 days</option>
+            <option value="custom">Custom range</option>
+          </select></label>
+        <div class="pp-row pp-custom" hidden>
+          <label>From<input name="from" type="datetime-local"></label>
+          <label>To<input name="to" type="datetime-local"></label>
+        </div>
+        <fieldset class="pp-cats"><legend>Categories</legend>
+          ${CATS.map(c => `<label class="pp-chip"><input type="checkbox" name="cat" value="${c}" ${DEFAULT_CATS.includes(c) ? "checked" : ""}>
+            <span class="sw" style="background:${colors[c]}"></span>${esc(labels[c])}</label>`).join("")}
+          <div class="pp-row"><button type="button" data-all="1">All</button><button type="button" data-all="0">None</button></div>
+        </fieldset>
+        <div class="pp-row">
+          <label>Min elevation (°)<input name="minel" type="number" value="0" min="0" max="89" step="1"></label>
+          <label>Sun above (°)<input name="sun" type="number" value="10" min="-18" max="60" step="1"></label>
+          <label title="How far from the nadir track still counts for altimeters and lidar">Altimetry tolerance (km)<input name="nadir" type="number" value="10" min="1" max="500" step="1"></label>
+        </div>
+        <label class="pp-check"><input type="checkbox" name="usable" checked> Hide unusable (e.g. optical at night)</label>
+        <label class="pp-check"><input type="checkbox" name="tasking" checked> Include agile satellites (possible if tasked)</label>
+        <button type="submit" class="primary">Find passes</button>
+      </form>
+      <div class="pp-out"></div>`;
+    const form = root.querySelector("form"), out = root.querySelector(".pp-out");
+    const f = name => form.elements[name];
+
+    form.elements.window.addEventListener("change", () => {
+      root.querySelector(".pp-custom").hidden = f("window").value !== "custom";
+      if (f("window").value === "custom" && !f("from").value) {
+        const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+        f("from").value = now.toISOString().slice(0, 16);
+        f("to").value = new Date(now.getTime() + 5 * 864e5).toISOString().slice(0, 16);
+      }
+    });
+    form.addEventListener("click", e => {
+      const b = e.target.closest("[data-all]"); if (!b) return;
+      form.querySelectorAll("input[name=cat]").forEach(i => { i.checked = b.dataset.all === "1"; });
+    });
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      const lat = parseFloat(f("lat").value), lon = parseFloat(f("lon").value);
+      if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)) { out.innerHTML = `<p class="pp-err">Enter a latitude between -90 and 90 and a longitude between -180 and 180, or click the globe.</p>`; return; }
+      const cats = [...form.querySelectorAll("input[name=cat]:checked")].map(i => i.value);
+      if (!cats.length) { out.innerHTML = `<p class="pp-err">Pick at least one category.</p>`; return; }
+      let start = new Date(), days = parseFloat(f("window").value);
+      if (f("window").value === "custom") {
+        start = new Date(f("from").value); const end = new Date(f("to").value);
+        days = (end - start) / 864e5;
+        if (!(days > 0 && days <= 31)) { out.innerHTML = `<p class="pp-err">Custom range must be between 1 hour and 31 days.</p>`; return; }
+      }
+      const q = { lat, lon, start: start.toISOString(), days, categories: cats,
+        min_elevation_deg: +f("minel").value || 0, sun_min_deg: +f("sun").value,
+        usable_only: f("usable").checked, include_tasking: f("tasking").checked, footprints: true,
+        nadir_tolerance_km: +f("nadir").value || null };
+      out.innerHTML = `<p class="muted">Computing passes for ${days < 2 ? Math.round(days * 24) + " hours" : Math.round(days) + " days"}...</p>`;
+      form.querySelector("button[type=submit]").disabled = true;
+      try { result = await compute(q); activeKey = null; render(); map.showFootprints(allRows()); }
+      catch (err) { out.innerHTML = `<p class="pp-err">Could not compute passes: ${esc(err.message)}</p>`; }
+      finally { form.querySelector("button[type=submit]").disabled = false; }
+    });
+
+    const allRows = () => Object.values(result.groups).flat();
+    const key = r => `${r.asset_id}|${r.t_tca}`;
+
+    function timeline() {
+      const s = new Date(result.query.start).getTime(), e = new Date(result.query.end).getTime();
+      const cats = Object.keys(result.groups).filter(c => result.groups[c].length);
+      if (!cats.length) return "";
+      const W = Math.max(300, Math.round(out.clientWidth || 360)), rowH = 20, left = 96, H = cats.length * rowH + 24;
+      const x = t => left + (t - s) / (e - s) * (W - left - 10);
+      const days = [];
+      for (let d = new Date(s); d.getTime() <= e; d.setDate(d.getDate() + 1)) { const dd = new Date(d); dd.setHours(0, 0, 0, 0); if (dd.getTime() >= s) days.push(dd.getTime()); }
+      return `<svg class="pp-tl" viewBox="0 0 ${W} ${H}" role="img" aria-label="Timeline of opportunities by category">
+        ${days.map(d => `<line x1="${x(d)}" x2="${x(d)}" y1="0" y2="${H - 18}" stroke="#1f3a47"/><text x="${x(d) + 3}" y="${H - 4}" font-size="11" fill="#93aab1">${new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</text>`).join("")}
+        ${cats.map((c, i) => `<text x="2" y="${i * rowH + 14}" font-size="11" fill="#e8efe6">${esc(labels[c])}</text>
+          ${result.groups[c].map(r => `<rect data-key="${esc(key(r))}" x="${x(new Date(r.t_tca).getTime()) - 2}" y="${i * rowH + 3}" width="4" height="${rowH - 6}" rx="1"
+            fill="${colors[c]}" opacity="${r.usable ? 1 : 0.35}"><title>${esc(r.name)} · ${esc(fmtLocal(r.t_tca))}</title></rect>`).join("")}`).join("")}
+      </svg>`;
+    }
+
+    function render() {
+      const groups = result.groups;
+      const n = result.count;
+      const cats = Object.keys(groups);
+      const firstBy = c => groups[c].slice().sort(SORTS.next)[0];
+      out.innerHTML = `
+        <div class="pp-sum"><strong>${n}</strong> opportunities · ${esc(result.query.lat.toFixed(4))}°, ${esc(result.query.lon.toFixed(4))}°
+          · ${esc(fmtLocal(result.query.start))} to ${esc(fmtLocal(result.query.end))}<br>
+          <span class="muted">Computed in ${result.compute_seconds} s from ${esc(result.elements_source)}. Times in your local time zone.</span></div>
+        ${result.warnings.length ? `<details class="pp-warn"><summary>${result.warnings.length} warning${result.warnings.length > 1 ? "s" : ""}</summary><ul>${result.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>` : ""}
+        <div class="pp-next">${cats.map(c => { const r = firstBy(c); return `<div class="pp-next-c" style="border-color:${colors[c]}"><span>${esc(labels[c])}</span><strong>${r ? esc(fmtLocal(r.t_tca)) : "none"}</strong>${r ? `<small>${esc(r.name)}</small>` : ""}</div>`; }).join("")}</div>
+        ${timeline()}
+        <div class="pp-row pp-tools">
+          <label>Sort <select class="pp-sort">
+            <option value="next">Next pass</option><option value="elevation">Max elevation</option>
+            <option value="resolution">Resolution</option><option value="xtrack">Closest to nadir</option></select></label>
+          <span class="grow"></span>
+          <button type="button" data-export="csv">${opt.canDownload ? "Download" : "Copy"} CSV</button>
+          <button type="button" data-export="json">${opt.canDownload ? "Download" : "Copy"} JSON</button>
+        </div>
+        ${result.overlaps.length ? `<details class="pp-ov"><summary>${result.overlaps.length} overlapping windows (2+ satellites within 1 hour)</summary><ul>
+          ${result.overlaps.map(o => `<li>${esc(fmtLocal(o.start))}: ${o.assets.map(a => esc(nameOf(a))).join(", ")}</li>`).join("")}</ul></details>` : ""}
+        ${cats.map(c => `<details class="pp-group" open><summary><span class="sw" style="background:${colors[c]}"></span>${esc(labels[c])} <span class="muted">(${groups[c].length})</span></summary>
+          ${groups[c].length ? `<div class="pp-tbl"><table><thead><tr><th>Satellite</th><th>Time (local)</th><th>Geometry</th><th class="num">Max el.</th></tr></thead><tbody>
+          ${groups[c].slice().sort(SORTS[sort]).map(r => `<tr data-key="${esc(key(r))}" class="${activeKey === key(r) ? "on" : ""} ${r.usable ? "" : "dim"}">
+            <td>${esc(r.name)}<br><small class="muted">${esc(r.mode)}${r.resolution_m ? ` · ${r.resolution_m >= 1000 ? (r.resolution_m / 1000) + " km" : r.resolution_m + " m"}` : ""}${r.tasking ? " · if tasked" : ""}${r.marginal ? " · swath edge" : ""}</small></td>
+            <td title="${esc(fmtUTC(r.t_tca))}">${esc(fmtLocal(r.t_tca))}${r.duration_s && r.method !== "geostationary" ? `<br><small class="muted">${Math.round(r.duration_s / 60)} min visible</small>` : ""}</td>
+            <td>${esc(r.direction === "n/a" ? "continuous" : r.direction === "ascending" ? "Asc." : "Desc.")}<br><small class="muted">${r.method === "geostationary" ? "" : `${Math.round(r.cross_track_km)} km ${esc(r.side)}${r.incidence_deg != null ? ` · ${Math.round(r.incidence_deg)}° inc.` : ""}`}</small></td>
+            <td class="num">${Math.round(r.max_elevation_deg)}°</td></tr>
+            ${r.usable ? "" : `<tr class="dim note"><td colspan="4"><small>${esc(r.reason)}</small></td></tr>`}`).join("")}
+          </tbody></table></div>` : `<p class="muted">No opportunities in this window.</p>`}</details>`).join("")}
+        <p class="muted pp-foot">Geometric predictions from orbital elements and approximate sensor geometry. A pass shows the satellite <em>can</em> see the point, not that the sensor was switched on; check official acquisition plans where available.</p>`;
+      out.querySelector(".pp-sort").value = sort;
+    }
+    const nameOf = id => (allRows().find(r => r.asset_id === id) || {}).name || id;
+
+    out.addEventListener("change", e => { if (e.target.classList.contains("pp-sort")) { sort = e.target.value; render(); } });
+    out.addEventListener("click", async e => {
+      const ex = e.target.closest("[data-export]");
+      if (ex) {
+        const text = ex.dataset.export === "csv" ? toCSV(allRows()) : JSON.stringify(stripFootprints(result), null, 2);
+        if (opt.canDownload) {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([text], { type: ex.dataset.export === "csv" ? "text/csv" : "application/json" }));
+          a.download = `passes_${result.query.lat.toFixed(3)}_${result.query.lon.toFixed(3)}.${ex.dataset.export}`;
+          a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        } else {
+          try { await navigator.clipboard.writeText(text); ex.textContent = "Copied"; } catch { ex.textContent = "Copy blocked"; }
+          setTimeout(() => render(), 1500);
+        }
+        return;
+      }
+      const hit = e.target.closest("[data-key]");
+      if (!hit) return;
+      activeKey = hit.dataset.key;
+      const row = allRows().find(r => key(r) === activeKey);
+      if (row) { map.highlight(row); render(); }
+    });
+
+    return {
+      setTarget(t) { f("lat").value = t.lat.toFixed(5); f("lon").value = t.lon.toFixed(5); },
+      get result() { return result; },
+    };
+  }
+
+  const COLS = ["category", "name", "mission", "mode", "method", "t_tca", "t_aos", "t_los", "duration_s", "max_elevation_deg", "min_range_km",
+    "cross_track_km", "side", "direction", "incidence_deg", "sun_elevation_deg", "usable", "marginal", "tasking", "reason", "resolution_m", "access_class", "elements_epoch"];
+  function toCSV(rows) {
+    const cell = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    return [COLS.join(","), ...rows.map(r => COLS.map(c => cell(r[c])).join(","))].join("\n");
+  }
+  function stripFootprints(res) {
+    const g = Object.fromEntries(Object.entries(res.groups).map(([k, v]) => [k, v.map(({ footprint, ...r }) => r)]));
+    return { ...res, groups: g };
+  }
+  return { mount, toCSV };
+})();
+</script>
+<script>
+{
+const SATS = [{"id":"sentinel-6--sentinel-6-mf","name":"Sentinel-6 MF","mission_id":"sentinel-6","mission":"Sentinel-6 Michael Freilich / Sentinel-6B","agency":"EUMETSAT/ESA/NASA/NOAA","status":"active","category":"altimetry","category_label":"Altimetry","subcategory":"SAR altimetry","norad_id":46984,"default_mode":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["SENTINEL-6","SENTINEL-6A","SENTINEL-6 MF"],"objectives":"Reference sea-level climate record on the Jason ground track (10-day repeat).","website":"https://www.eumetsat.int/sentinel-6","acquisition_plans":null,"modes":[{"ins":"Poseidon-4","name":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"EUMETSAT Data Store","url":"https://data.eumetsat.int"},{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov"}],"products":[],"orbit":{"alt":1336,"inc":66.0}},{"id":"sentinel-6--sentinel-6b","name":"Sentinel-6B","mission_id":"sentinel-6","mission":"Sentinel-6 Michael Freilich / Sentinel-6B","agency":"EUMETSAT/ESA/NASA/NOAA","status":"active","category":"altimetry","category_label":"Altimetry","subcategory":"SAR altimetry","norad_id":null,"default_mode":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["SENTINEL-6B"],"objectives":"Reference sea-level climate record on the Jason ground track (10-day repeat).","website":"https://www.eumetsat.int/sentinel-6","acquisition_plans":null,"modes":[{"ins":"Poseidon-4","name":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"EUMETSAT Data Store","url":"https://data.eumetsat.int"},{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov"}],"products":[],"orbit":{"alt":1336,"inc":66.0}},{"id":"jason-3--jason-3","name":"Jason-3","mission_id":"jason-3","mission":"Jason-3","agency":"NOAA/EUMETSAT/CNES/NASA","status":"extended","category":"altimetry","category_label":"Altimetry","subcategory":"radar altimetry","norad_id":41240,"default_mode":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":2000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["JASON-3"],"objectives":"Ocean surface topography; now on an interleaved orbit.","website":"https://www.nesdis.noaa.gov/jason-3","acquisition_plans":null,"modes":[{"ins":"Poseidon-3B","name":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":2000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov"}],"products":[],"orbit":{"alt":1336,"inc":66.0}},{"id":"sentinel-3-altimetry--sentinel-3a","name":"Sentinel-3A","mission_id":"sentinel-3-altimetry","mission":"Sentinel-3 SRAL","agency":"ESA/EUMETSAT","status":"active","category":"altimetry","category_label":"Altimetry","subcategory":"SAR altimetry","norad_id":41335,"default_mode":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"day_night":"day_night","access_class":"open","verified":false,"match":["SENTINEL-3A"],"objectives":"Sea surface height, inland water and sea-ice altimetry (27-day repeat).","website":"https://sentiwiki.copernicus.eu/web/s3-mission","acquisition_plans":null,"modes":[{"ins":"SRAL","name":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"},{"name":"EUMETSAT Data Store","url":"https://data.eumetsat.int"}],"products":[],"orbit":{"alt":814,"inc":98.6,"ltan":22.0}},{"id":"sentinel-3-altimetry--sentinel-3b","name":"Sentinel-3B","mission_id":"sentinel-3-altimetry","mission":"Sentinel-3 SRAL","agency":"ESA/EUMETSAT","status":"active","category":"altimetry","category_label":"Altimetry","subcategory":"SAR altimetry","norad_id":43437,"default_mode":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"day_night":"day_night","access_class":"open","verified":false,"match":["SENTINEL-3B"],"objectives":"Sea surface height, inland water and sea-ice altimetry (27-day repeat).","website":"https://sentiwiki.copernicus.eu/web/s3-mission","acquisition_plans":null,"modes":[{"ins":"SRAL","name":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"},{"name":"EUMETSAT Data Store","url":"https://data.eumetsat.int"}],"products":[],"orbit":{"alt":814,"inc":98.6,"ltan":22.0}},{"id":"cryosat-2--cryosat-2","name":"CryoSat-2","mission_id":"cryosat-2","mission":"CryoSat-2","agency":"ESA","status":"extended","category":"altimetry","category_label":"Altimetry","subcategory":"SAR/SARIn altimetry","norad_id":36508,"default_mode":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["CRYOSAT 2","CRYOSAT-2"],"objectives":"Ice-sheet elevation and sea-ice thickness; also inland water.","website":"https://earth.esa.int/eogateway/missions/cryosat","acquisition_plans":null,"modes":[{"ins":"SIRAL","name":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":300.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"ESA EO Gateway","url":"https://earth.esa.int/eogateway/missions/cryosat"}],"products":[],"orbit":{"alt":717,"inc":92.0}},{"id":"saral--saral","name":"SARAL","mission_id":"saral","mission":"SARAL/AltiKa","agency":"ISRO/CNES","status":"extended","category":"altimetry","category_label":"Altimetry","subcategory":"Ka-band altimetry","norad_id":39086,"default_mode":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":1000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["SARAL"],"objectives":"Ka-band ocean and inland-water altimetry; drifting orbit phase.","website":"https://www.aviso.altimetry.fr","acquisition_plans":null,"modes":[{"ins":"AltiKa","name":"Nadir","model":"nadir","swath_km":10.0,"resolution_m":1000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"AVISO","url":"https://www.aviso.altimetry.fr"},{"name":"ISRO MOSDAC","url":"https://www.mosdac.gov.in"}],"products":[],"orbit":{"alt":800,"inc":98.5,"ltan":18.0}},{"id":"swot--swot","name":"SWOT","mission_id":"swot","mission":"SWOT","agency":"NASA/CNES","status":"active","category":"altimetry","category_label":"Altimetry","subcategory":"wide-swath altimetry","norad_id":54754,"default_mode":"Two swaths","model":"access","swath_km":120.0,"resolution_m":100.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["SWOT"],"objectives":"Two-dimensional water surface elevation of oceans, rivers and lakes (21-day repeat).","website":"https://swot.jpl.nasa.gov","acquisition_plans":null,"modes":[{"ins":"KaRIn","name":"Two swaths","model":"access","swath_km":120.0,"resolution_m":100.0,"incidence_deg":null,"ground_range_km":[10.0,60.0],"look_side":"both","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/SWOT"}],"products":[],"orbit":{"alt":891,"inc":77.6}},{"id":"icesat-2--icesat-2","name":"ICESat-2","mission_id":"icesat-2","mission":"ICESat-2","agency":"NASA","status":"active","category":"altimetry","category_label":"Altimetry","subcategory":"laser altimetry","norad_id":43613,"default_mode":"Six beams","model":"nadir","swath_km":7.0,"resolution_m":13.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["ICESAT-2"],"objectives":"Photon-counting lidar for ice, vegetation height and inland water (91-day repeat).","website":"https://icesat-2.gsfc.nasa.gov","acquisition_plans":null,"modes":[{"ins":"ATLAS","name":"Six beams","model":"nadir","swath_km":7.0,"resolution_m":13.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA NSIDC DAAC","url":"https://nsidc.org/data/icesat-2"}],"products":[],"orbit":{"alt":496,"inc":92.0}},{"id":"sentinel-2--sentinel-2a","name":"Sentinel-2A","mission_id":"sentinel-2","mission":"Sentinel-2","agency":"ESA","status":"active","category":"optical","category_label":"Optical","subcategory":"multispectral","norad_id":40697,"default_mode":"Nominal","model":"swath","swath_km":290.0,"resolution_m":10.0,"day_night":"day_only","access_class":"open","verified":false,"match":["SENTINEL-2A"],"objectives":"High-resolution multispectral imaging of land and coastal waters (vegetation, agriculture, land cover).","website":"https://sentiwiki.copernicus.eu/web/s2-mission","acquisition_plans":"https://sentinels.copernicus.eu/copernicus/sentinel-2/acquisition-plans","modes":[{"ins":"MSI","name":"Nominal","model":"swath","swath_km":290.0,"resolution_m":10.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"},{"name":"Microsoft Planetary Computer","url":"https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a"}],"products":[{"short_name":"S2_MSI_L1C","level":"L1C","format":"SAFE/JP2","cog":false},{"short_name":"S2_MSI_L2A","level":"L2A","format":"SAFE/JP2","cog":true}],"orbit":{"alt":786,"inc":98.6,"ltan":22.5}},{"id":"sentinel-2--sentinel-2b","name":"Sentinel-2B","mission_id":"sentinel-2","mission":"Sentinel-2","agency":"ESA","status":"active","category":"optical","category_label":"Optical","subcategory":"multispectral","norad_id":42063,"default_mode":"Nominal","model":"swath","swath_km":290.0,"resolution_m":10.0,"day_night":"day_only","access_class":"open","verified":false,"match":["SENTINEL-2B"],"objectives":"High-resolution multispectral imaging of land and coastal waters (vegetation, agriculture, land cover).","website":"https://sentiwiki.copernicus.eu/web/s2-mission","acquisition_plans":"https://sentinels.copernicus.eu/copernicus/sentinel-2/acquisition-plans","modes":[{"ins":"MSI","name":"Nominal","model":"swath","swath_km":290.0,"resolution_m":10.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"},{"name":"Microsoft Planetary Computer","url":"https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a"}],"products":[{"short_name":"S2_MSI_L1C","level":"L1C","format":"SAFE/JP2","cog":false},{"short_name":"S2_MSI_L2A","level":"L2A","format":"SAFE/JP2","cog":true}],"orbit":{"alt":786,"inc":98.6,"ltan":22.5}},{"id":"sentinel-2--sentinel-2c","name":"Sentinel-2C","mission_id":"sentinel-2","mission":"Sentinel-2","agency":"ESA","status":"active","category":"optical","category_label":"Optical","subcategory":"multispectral","norad_id":null,"default_mode":"Nominal","model":"swath","swath_km":290.0,"resolution_m":10.0,"day_night":"day_only","access_class":"open","verified":false,"match":["SENTINEL-2C"],"objectives":"High-resolution multispectral imaging of land and coastal waters (vegetation, agriculture, land cover).","website":"https://sentiwiki.copernicus.eu/web/s2-mission","acquisition_plans":"https://sentinels.copernicus.eu/copernicus/sentinel-2/acquisition-plans","modes":[{"ins":"MSI","name":"Nominal","model":"swath","swath_km":290.0,"resolution_m":10.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"},{"name":"Microsoft Planetary Computer","url":"https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a"}],"products":[{"short_name":"S2_MSI_L1C","level":"L1C","format":"SAFE/JP2","cog":false},{"short_name":"S2_MSI_L2A","level":"L2A","format":"SAFE/JP2","cog":true}],"orbit":{"alt":786,"inc":98.6,"ltan":22.5}},{"id":"landsat--landsat-8","name":"Landsat 8","mission_id":"landsat","mission":"Landsat 8 and 9","agency":"USGS/NASA","status":"active","category":"optical","category_label":"Optical","subcategory":"multispectral","norad_id":39084,"default_mode":"Nominal","model":"swath","swath_km":185.0,"resolution_m":30.0,"day_night":"day_only","access_class":"open","verified":false,"match":["LANDSAT 8"],"objectives":"Continuous medium-resolution land imaging with thermal bands; 50+ year record.","website":"https://www.usgs.gov/landsat-missions","acquisition_plans":null,"modes":[{"ins":"OLI + TIRS","name":"Nominal","model":"swath","swath_km":185.0,"resolution_m":30.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"USGS EarthExplorer","url":"https://earthexplorer.usgs.gov"},{"name":"Microsoft Planetary Computer","url":"https://planetarycomputer.microsoft.com/dataset/landsat-c2-l2"}],"products":[{"short_name":"LC09_L2SP","level":"L2","format":"COG","cog":false}],"orbit":{"alt":705,"inc":98.2,"ltan":22.0}},{"id":"landsat--landsat-9","name":"Landsat 9","mission_id":"landsat","mission":"Landsat 8 and 9","agency":"USGS/NASA","status":"active","category":"optical","category_label":"Optical","subcategory":"multispectral","norad_id":49260,"default_mode":"Nominal","model":"swath","swath_km":185.0,"resolution_m":30.0,"day_night":"day_only","access_class":"open","verified":false,"match":["LANDSAT 9"],"objectives":"Continuous medium-resolution land imaging with thermal bands; 50+ year record.","website":"https://www.usgs.gov/landsat-missions","acquisition_plans":null,"modes":[{"ins":"OLI + TIRS","name":"Nominal","model":"swath","swath_km":185.0,"resolution_m":30.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"USGS EarthExplorer","url":"https://earthexplorer.usgs.gov"},{"name":"Microsoft Planetary Computer","url":"https://planetarycomputer.microsoft.com/dataset/landsat-c2-l2"}],"products":[{"short_name":"LC09_L2SP","level":"L2","format":"COG","cog":false}],"orbit":{"alt":705,"inc":98.2,"ltan":22.0}},{"id":"resourcesat-2--resourcesat-2","name":"Resourcesat-2","mission_id":"resourcesat-2","mission":"Resourcesat-2 / 2A","agency":"ISRO","status":"active","category":"optical","category_label":"Optical","subcategory":"multispectral","norad_id":37387,"default_mode":"LISS-III","model":"swath","swath_km":141.0,"resolution_m":23.5,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["RESOURCESAT-2","RESOURCESAT 2"],"objectives":"Natural resource monitoring with three-tier imaging (LISS-IV, LISS-III, AWiFS).","website":"https://www.isro.gov.in","acquisition_plans":null,"modes":[{"ins":"LISS-III","name":"LISS-III","model":"swath","swath_km":141.0,"resolution_m":23.5,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true},{"ins":"AWiFS","name":"AWiFS","model":"swath","swath_km":740.0,"resolution_m":56.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":false},{"ins":"LISS-IV","name":"LISS-IV","model":"tasking","swath_km":70.0,"resolution_m":5.8,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":26.0,"min_elevation_deg":10.0,"day_night":"day_only","default":false}],"portals":[{"name":"ISRO Bhoonidhi","url":"https://bhoonidhi.nrsc.gov.in"}],"products":[],"orbit":{"alt":817,"inc":98.7,"ltan":22.5}},{"id":"resourcesat-2--resourcesat-2a","name":"Resourcesat-2A","mission_id":"resourcesat-2","mission":"Resourcesat-2 / 2A","agency":"ISRO","status":"active","category":"optical","category_label":"Optical","subcategory":"multispectral","norad_id":41877,"default_mode":"LISS-III","model":"swath","swath_km":141.0,"resolution_m":23.5,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["RESOURCESAT-2A","RESOURCESAT 2A"],"objectives":"Natural resource monitoring with three-tier imaging (LISS-IV, LISS-III, AWiFS).","website":"https://www.isro.gov.in","acquisition_plans":null,"modes":[{"ins":"LISS-III","name":"LISS-III","model":"swath","swath_km":141.0,"resolution_m":23.5,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true},{"ins":"AWiFS","name":"AWiFS","model":"swath","swath_km":740.0,"resolution_m":56.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":false},{"ins":"LISS-IV","name":"LISS-IV","model":"tasking","swath_km":70.0,"resolution_m":5.8,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":26.0,"min_elevation_deg":10.0,"day_night":"day_only","default":false}],"portals":[{"name":"ISRO Bhoonidhi","url":"https://bhoonidhi.nrsc.gov.in"}],"products":[],"orbit":{"alt":817,"inc":98.7,"ltan":22.5}},{"id":"modis--terra","name":"Terra","mission_id":"modis","mission":"Terra and Aqua (MODIS)","agency":"NASA","status":"extended","category":"optical","category_label":"Optical","subcategory":"wide-swath","norad_id":25994,"default_mode":"Nominal","model":"swath","swath_km":2330.0,"resolution_m":250.0,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["TERRA"],"objectives":"Daily global land, ocean and atmosphere observation. Orbits are drifting late in life.","website":"https://modis.gsfc.nasa.gov","acquisition_plans":null,"modes":[{"ins":"MODIS","name":"Nominal","model":"swath","swath_km":2330.0,"resolution_m":250.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"NASA LAADS DAAC","url":"https://ladsweb.modaps.eosdis.nasa.gov"},{"name":"NASA Earthdata Search","url":"https://search.earthdata.nasa.gov"}],"products":[],"orbit":{"alt":705,"inc":98.2,"ltan":22.5}},{"id":"modis--aqua","name":"Aqua","mission_id":"modis","mission":"Terra and Aqua (MODIS)","agency":"NASA","status":"extended","category":"optical","category_label":"Optical","subcategory":"wide-swath","norad_id":27424,"default_mode":"Nominal","model":"swath","swath_km":2330.0,"resolution_m":250.0,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["AQUA"],"objectives":"Daily global land, ocean and atmosphere observation. Orbits are drifting late in life.","website":"https://modis.gsfc.nasa.gov","acquisition_plans":null,"modes":[{"ins":"MODIS","name":"Nominal","model":"swath","swath_km":2330.0,"resolution_m":250.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"NASA LAADS DAAC","url":"https://ladsweb.modaps.eosdis.nasa.gov"},{"name":"NASA Earthdata Search","url":"https://search.earthdata.nasa.gov"}],"products":[],"orbit":{"alt":705,"inc":98.2,"ltan":22.5}},{"id":"viirs--suomi-npp","name":"Suomi NPP","mission_id":"viirs","mission":"Suomi NPP, NOAA-20, NOAA-21 (VIIRS)","agency":"NOAA/NASA","status":"active","category":"optical","category_label":"Optical","subcategory":"wide-swath","norad_id":37849,"default_mode":"Nominal","model":"swath","swath_km":3040.0,"resolution_m":375.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["SUOMI NPP","NPP"],"objectives":"Operational weather and environmental imaging, including night lights and fires.","website":"https://www.nesdis.noaa.gov/our-satellites/currently-flying/joint-polar-satellite-system","acquisition_plans":null,"modes":[{"ins":"VIIRS","name":"Nominal","model":"swath","swath_km":3040.0,"resolution_m":375.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA Earthdata Search","url":"https://search.earthdata.nasa.gov"}],"products":[],"orbit":{"alt":824,"inc":98.7,"ltan":13.5}},{"id":"viirs--noaa-20","name":"NOAA-20","mission_id":"viirs","mission":"Suomi NPP, NOAA-20, NOAA-21 (VIIRS)","agency":"NOAA/NASA","status":"active","category":"optical","category_label":"Optical","subcategory":"wide-swath","norad_id":43013,"default_mode":"Nominal","model":"swath","swath_km":3040.0,"resolution_m":375.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["NOAA 20"],"objectives":"Operational weather and environmental imaging, including night lights and fires.","website":"https://www.nesdis.noaa.gov/our-satellites/currently-flying/joint-polar-satellite-system","acquisition_plans":null,"modes":[{"ins":"VIIRS","name":"Nominal","model":"swath","swath_km":3040.0,"resolution_m":375.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA Earthdata Search","url":"https://search.earthdata.nasa.gov"}],"products":[],"orbit":{"alt":824,"inc":98.7,"ltan":13.5}},{"id":"viirs--noaa-21","name":"NOAA-21","mission_id":"viirs","mission":"Suomi NPP, NOAA-20, NOAA-21 (VIIRS)","agency":"NOAA/NASA","status":"active","category":"optical","category_label":"Optical","subcategory":"wide-swath","norad_id":54234,"default_mode":"Nominal","model":"swath","swath_km":3040.0,"resolution_m":375.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["NOAA 21"],"objectives":"Operational weather and environmental imaging, including night lights and fires.","website":"https://www.nesdis.noaa.gov/our-satellites/currently-flying/joint-polar-satellite-system","acquisition_plans":null,"modes":[{"ins":"VIIRS","name":"Nominal","model":"swath","swath_km":3040.0,"resolution_m":375.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA Earthdata Search","url":"https://search.earthdata.nasa.gov"}],"products":[],"orbit":{"alt":824,"inc":98.7,"ltan":13.5}},{"id":"cygnss--cygnss-fm01","name":"CYGNSS FM01","mission_id":"cygnss","mission":"CYGNSS","agency":"NASA","status":"ending","category":"gnss_r","category_label":"GNSS-R","subcategory":"GNSS reflectometry","norad_id":41884,"default_mode":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["CYGFM01","CYGNSS FM01"],"objectives":"Ocean surface winds in tropical cyclones; soil moisture and inundation over land. Mission scheduled to end December 2026.","website":"https://cygnss.engin.umich.edu","acquisition_plans":null,"modes":[{"ins":"DDMI","name":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/CYGNSS"}],"products":[],"orbit":{"alt":500,"inc":35.0}},{"id":"cygnss--cygnss-fm02","name":"CYGNSS FM02","mission_id":"cygnss","mission":"CYGNSS","agency":"NASA","status":"ending","category":"gnss_r","category_label":"GNSS-R","subcategory":"GNSS reflectometry","norad_id":41885,"default_mode":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["CYGFM02","CYGNSS FM02"],"objectives":"Ocean surface winds in tropical cyclones; soil moisture and inundation over land. Mission scheduled to end December 2026.","website":"https://cygnss.engin.umich.edu","acquisition_plans":null,"modes":[{"ins":"DDMI","name":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/CYGNSS"}],"products":[],"orbit":{"alt":500,"inc":35.0}},{"id":"cygnss--cygnss-fm03","name":"CYGNSS FM03","mission_id":"cygnss","mission":"CYGNSS","agency":"NASA","status":"ending","category":"gnss_r","category_label":"GNSS-R","subcategory":"GNSS reflectometry","norad_id":41886,"default_mode":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["CYGFM03","CYGNSS FM03"],"objectives":"Ocean surface winds in tropical cyclones; soil moisture and inundation over land. Mission scheduled to end December 2026.","website":"https://cygnss.engin.umich.edu","acquisition_plans":null,"modes":[{"ins":"DDMI","name":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/CYGNSS"}],"products":[],"orbit":{"alt":500,"inc":35.0}},{"id":"cygnss--cygnss-fm04","name":"CYGNSS FM04","mission_id":"cygnss","mission":"CYGNSS","agency":"NASA","status":"ending","category":"gnss_r","category_label":"GNSS-R","subcategory":"GNSS reflectometry","norad_id":41887,"default_mode":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["CYGFM04","CYGNSS FM04"],"objectives":"Ocean surface winds in tropical cyclones; soil moisture and inundation over land. Mission scheduled to end December 2026.","website":"https://cygnss.engin.umich.edu","acquisition_plans":null,"modes":[{"ins":"DDMI","name":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/CYGNSS"}],"products":[],"orbit":{"alt":500,"inc":35.0}},{"id":"cygnss--cygnss-fm05","name":"CYGNSS FM05","mission_id":"cygnss","mission":"CYGNSS","agency":"NASA","status":"ending","category":"gnss_r","category_label":"GNSS-R","subcategory":"GNSS reflectometry","norad_id":41888,"default_mode":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["CYGFM05","CYGNSS FM05"],"objectives":"Ocean surface winds in tropical cyclones; soil moisture and inundation over land. Mission scheduled to end December 2026.","website":"https://cygnss.engin.umich.edu","acquisition_plans":null,"modes":[{"ins":"DDMI","name":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/CYGNSS"}],"products":[],"orbit":{"alt":500,"inc":35.0}},{"id":"cygnss--cygnss-fm07","name":"CYGNSS FM07","mission_id":"cygnss","mission":"CYGNSS","agency":"NASA","status":"ending","category":"gnss_r","category_label":"GNSS-R","subcategory":"GNSS reflectometry","norad_id":41890,"default_mode":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["CYGFM07","CYGNSS FM07"],"objectives":"Ocean surface winds in tropical cyclones; soil moisture and inundation over land. Mission scheduled to end December 2026.","website":"https://cygnss.engin.umich.edu","acquisition_plans":null,"modes":[{"ins":"DDMI","name":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/CYGNSS"}],"products":[],"orbit":{"alt":500,"inc":35.0}},{"id":"cygnss--cygnss-fm08","name":"CYGNSS FM08","mission_id":"cygnss","mission":"CYGNSS","agency":"NASA","status":"ending","category":"gnss_r","category_label":"GNSS-R","subcategory":"GNSS reflectometry","norad_id":41891,"default_mode":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["CYGFM08","CYGNSS FM08"],"objectives":"Ocean surface winds in tropical cyclones; soil moisture and inundation over land. Mission scheduled to end December 2026.","website":"https://cygnss.engin.umich.edu","acquisition_plans":null,"modes":[{"ins":"DDMI","name":"Specular envelope","model":"specular","swath_km":1000.0,"resolution_m":25000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/CYGNSS"}],"products":[],"orbit":{"alt":500,"inc":35.0}},{"id":"enmap--enmap","name":"EnMAP","mission_id":"enmap","mission":"EnMAP","agency":"DLR","status":"active","category":"hyperspectral","category_label":"Hyperspectral","subcategory":"imaging spectrometer","norad_id":52159,"default_mode":"Nominal","model":"tasking","swath_km":30.0,"resolution_m":30.0,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["ENMAP"],"objectives":"230+ band VNIR-SWIR imaging spectroscopy; acquisitions on request.","website":"https://www.enmap.org","acquisition_plans":null,"modes":[{"ins":"HSI","name":"Nominal","model":"tasking","swath_km":30.0,"resolution_m":30.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":30.0,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"EnMAP portal","url":"https://www.enmap.org/data_access/"}],"products":[],"orbit":{"alt":653,"inc":97.96,"ltan":23.0}},{"id":"prisma--prisma","name":"PRISMA","mission_id":"prisma","mission":"PRISMA","agency":"ASI","status":"active","category":"hyperspectral","category_label":"Hyperspectral","subcategory":"imaging spectrometer","norad_id":44072,"default_mode":"Nominal","model":"tasking","swath_km":30.0,"resolution_m":30.0,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["PRISMA"],"objectives":"Hyperspectral and panchromatic imaging; acquisitions on request.","website":"https://www.asi.it/en/earth-science/prisma/","acquisition_plans":null,"modes":[{"ins":"PRISMA HSI","name":"Nominal","model":"tasking","swath_km":30.0,"resolution_m":30.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":20.0,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"PRISMA portal","url":"https://prisma.asi.it"}],"products":[],"orbit":{"alt":615,"inc":97.85,"ltan":22.5}},{"id":"emit--iss-emit","name":"ISS (EMIT)","mission_id":"emit","mission":"EMIT (on ISS)","agency":"NASA","status":"active","category":"hyperspectral","category_label":"Hyperspectral","subcategory":"imaging spectrometer","norad_id":25544,"default_mode":"Nominal","model":"swath","swath_km":75.0,"resolution_m":60.0,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["ISS (ZARYA)"],"objectives":"Mineral dust source composition; also methane plume detection. Mounted on the ISS (non sun-synchronous).","website":"https://earth.jpl.nasa.gov/emit/","acquisition_plans":null,"modes":[{"ins":"EMIT","name":"Nominal","model":"swath","swath_km":75.0,"resolution_m":60.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"NASA LP DAAC","url":"https://lpdaac.usgs.gov"}],"products":[],"orbit":{"alt":420,"inc":51.6}},{"id":"pace--pace","name":"PACE","mission_id":"pace","mission":"PACE","agency":"NASA","status":"active","category":"hyperspectral","category_label":"Hyperspectral","subcategory":"ocean colour spectrometer","norad_id":null,"default_mode":"Nominal","model":"swath","swath_km":2660.0,"resolution_m":1000.0,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["PACE"],"objectives":"Hyperspectral ocean colour, aerosols and clouds.","website":"https://pace.gsfc.nasa.gov","acquisition_plans":null,"modes":[{"ins":"OCI","name":"Nominal","model":"swath","swath_km":2660.0,"resolution_m":1000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"NASA OB.DAAC","url":"https://oceancolor.gsfc.nasa.gov"}],"products":[],"orbit":{"alt":676,"inc":98.0,"ltan":13.0}},{"id":"sentinel-5p--sentinel-5p","name":"Sentinel-5P","mission_id":"sentinel-5p","mission":"Sentinel-5P","agency":"ESA","status":"active","category":"atmospheric","category_label":"Atmospheric & weather","subcategory":"atmospheric composition","norad_id":42969,"default_mode":"Nominal","model":"swath","swath_km":2600.0,"resolution_m":5500.0,"day_night":"day_only","access_class":"open","verified":false,"match":["SENTINEL-5P"],"objectives":"Daily global trace gases (NO2, O3, SO2, CH4, CO) and aerosols.","website":"https://sentiwiki.copernicus.eu/web/s5p-mission","acquisition_plans":null,"modes":[{"ins":"TROPOMI","name":"Nominal","model":"swath","swath_km":2600.0,"resolution_m":5500.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"}],"products":[],"orbit":{"alt":824,"inc":98.7,"ltan":13.5}},{"id":"metop--metop-b","name":"Metop-B","mission_id":"metop","mission":"Metop-B / Metop-C","agency":"EUMETSAT","status":"active","category":"atmospheric","category_label":"Atmospheric & weather","subcategory":"weather","norad_id":38771,"default_mode":"Nominal","model":"swath","swath_km":2900.0,"resolution_m":1100.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["METOP-B"],"objectives":"Polar-orbiting operational meteorology (sounding, imaging, scatterometer winds).","website":"https://www.eumetsat.int/our-satellites/metop-series","acquisition_plans":null,"modes":[{"ins":"AVHRR","name":"Nominal","model":"swath","swath_km":2900.0,"resolution_m":1100.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"EUMETSAT Data Store","url":"https://data.eumetsat.int"}],"products":[],"orbit":{"alt":817,"inc":98.7,"ltan":21.5}},{"id":"metop--metop-c","name":"Metop-C","mission_id":"metop","mission":"Metop-B / Metop-C","agency":"EUMETSAT","status":"active","category":"atmospheric","category_label":"Atmospheric & weather","subcategory":"weather","norad_id":43689,"default_mode":"Nominal","model":"swath","swath_km":2900.0,"resolution_m":1100.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["METOP-C"],"objectives":"Polar-orbiting operational meteorology (sounding, imaging, scatterometer winds).","website":"https://www.eumetsat.int/our-satellites/metop-series","acquisition_plans":null,"modes":[{"ins":"AVHRR","name":"Nominal","model":"swath","swath_km":2900.0,"resolution_m":1100.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"EUMETSAT Data Store","url":"https://data.eumetsat.int"}],"products":[],"orbit":{"alt":817,"inc":98.7,"ltan":21.5}},{"id":"geo-weather--goes-19","name":"GOES-19","mission_id":"geo-weather","mission":"Geostationary weather (GOES, Himawari, INSAT)","agency":"NOAA/JMA/ISRO","status":"active","category":"atmospheric","category_label":"Atmospheric & weather","subcategory":"geostationary weather","norad_id":null,"default_mode":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"day_night":"day_night","access_class":"open","verified":false,"match":["GOES 19"],"objectives":"Continuous full-disk imaging every 10 to 30 minutes.","website":"https://www.goes-r.gov","acquisition_plans":null,"modes":[{"ins":"GEO imager","name":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NOAA Open Data Dissemination","url":"https://www.noaa.gov/nodd"},{"name":"ISRO MOSDAC","url":"https://www.mosdac.gov.in"}],"products":[],"orbit":{"geo_lon":-75.2}},{"id":"geo-weather--goes-18","name":"GOES-18","mission_id":"geo-weather","mission":"Geostationary weather (GOES, Himawari, INSAT)","agency":"NOAA/JMA/ISRO","status":"active","category":"atmospheric","category_label":"Atmospheric & weather","subcategory":"geostationary weather","norad_id":null,"default_mode":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"day_night":"day_night","access_class":"open","verified":false,"match":["GOES 18"],"objectives":"Continuous full-disk imaging every 10 to 30 minutes.","website":"https://www.goes-r.gov","acquisition_plans":null,"modes":[{"ins":"GEO imager","name":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NOAA Open Data Dissemination","url":"https://www.noaa.gov/nodd"},{"name":"ISRO MOSDAC","url":"https://www.mosdac.gov.in"}],"products":[],"orbit":{"geo_lon":-137.0}},{"id":"geo-weather--himawari-9","name":"Himawari-9","mission_id":"geo-weather","mission":"Geostationary weather (GOES, Himawari, INSAT)","agency":"NOAA/JMA/ISRO","status":"active","category":"atmospheric","category_label":"Atmospheric & weather","subcategory":"geostationary weather","norad_id":null,"default_mode":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"day_night":"day_night","access_class":"open","verified":false,"match":["HIMAWARI-9"],"objectives":"Continuous full-disk imaging every 10 to 30 minutes.","website":"https://www.goes-r.gov","acquisition_plans":null,"modes":[{"ins":"GEO imager","name":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NOAA Open Data Dissemination","url":"https://www.noaa.gov/nodd"},{"name":"ISRO MOSDAC","url":"https://www.mosdac.gov.in"}],"products":[],"orbit":{"geo_lon":140.7}},{"id":"geo-weather--insat-3dr","name":"INSAT-3DR","mission_id":"geo-weather","mission":"Geostationary weather (GOES, Himawari, INSAT)","agency":"NOAA/JMA/ISRO","status":"active","category":"atmospheric","category_label":"Atmospheric & weather","subcategory":"geostationary weather","norad_id":null,"default_mode":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"day_night":"day_night","access_class":"open","verified":false,"match":["INSAT-3DR"],"objectives":"Continuous full-disk imaging every 10 to 30 minutes.","website":"https://www.goes-r.gov","acquisition_plans":null,"modes":[{"ins":"GEO imager","name":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NOAA Open Data Dissemination","url":"https://www.noaa.gov/nodd"},{"name":"ISRO MOSDAC","url":"https://www.mosdac.gov.in"}],"products":[],"orbit":{"geo_lon":74.0}},{"id":"geo-weather--insat-3ds","name":"INSAT-3DS","mission_id":"geo-weather","mission":"Geostationary weather (GOES, Himawari, INSAT)","agency":"NOAA/JMA/ISRO","status":"active","category":"atmospheric","category_label":"Atmospheric & weather","subcategory":"geostationary weather","norad_id":null,"default_mode":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"day_night":"day_night","access_class":"open","verified":false,"match":["INSAT-3DS"],"objectives":"Continuous full-disk imaging every 10 to 30 minutes.","website":"https://www.goes-r.gov","acquisition_plans":null,"modes":[{"ins":"GEO imager","name":"Full disk","model":"geo","swath_km":null,"resolution_m":2000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NOAA Open Data Dissemination","url":"https://www.noaa.gov/nodd"},{"name":"ISRO MOSDAC","url":"https://www.mosdac.gov.in"}],"products":[],"orbit":{"geo_lon":82.0}},{"id":"smap--smap","name":"SMAP","mission_id":"smap","mission":"SMAP","agency":"NASA","status":"active","category":"microwave","category_label":"Microwave & passive","subcategory":"soil moisture","norad_id":40376,"default_mode":"Nominal","model":"swath","swath_km":1000.0,"resolution_m":36000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["SMAP"],"objectives":"L-band radiometry for global soil moisture and freeze/thaw.","website":"https://smap.jpl.nasa.gov","acquisition_plans":null,"modes":[{"ins":"L-band radiometer","name":"Nominal","model":"swath","swath_km":1000.0,"resolution_m":36000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA NSIDC DAAC","url":"https://nsidc.org/data/smap"}],"products":[],"orbit":{"alt":685,"inc":98.1,"ltan":18.0}},{"id":"gcom-w--gcom-w","name":"GCOM-W","mission_id":"gcom-w","mission":"GCOM-W (AMSR2)","agency":"JAXA","status":"extended","category":"microwave","category_label":"Microwave & passive","subcategory":"passive microwave","norad_id":38337,"default_mode":"Nominal","model":"swath","swath_km":1450.0,"resolution_m":10000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["GCOM-W","SHIZUKU"],"objectives":"Precipitation, water vapour, sea surface temperature, soil moisture, sea ice.","website":"https://global.jaxa.jp/projects/sat/gcom_w/","acquisition_plans":null,"modes":[{"ins":"AMSR2","name":"Nominal","model":"swath","swath_km":1450.0,"resolution_m":10000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"JAXA G-Portal","url":"https://gportal.jaxa.jp"}],"products":[],"orbit":{"alt":700,"inc":98.2,"ltan":13.5}},{"id":"sentinel-3-optical--sentinel-3a","name":"Sentinel-3A","mission_id":"sentinel-3-optical","mission":"Sentinel-3 OLCI / SLSTR","agency":"ESA/EUMETSAT","status":"active","category":"other","category_label":"Other EO","subcategory":"ocean colour and thermal","norad_id":41335,"default_mode":"OLCI","model":"swath","swath_km":1270.0,"resolution_m":300.0,"day_night":"day_only","access_class":"open","verified":false,"match":["SENTINEL-3A"],"objectives":"Ocean and land colour (OLCI) and surface temperature (SLSTR).","website":"https://sentiwiki.copernicus.eu/web/s3-mission","acquisition_plans":null,"modes":[{"ins":"OLCI","name":"OLCI","model":"swath","swath_km":1270.0,"resolution_m":300.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true},{"ins":"SLSTR","name":"SLSTR thermal","model":"swath","swath_km":1400.0,"resolution_m":1000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":false}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"}],"products":[],"orbit":{"alt":814,"inc":98.6,"ltan":22.0}},{"id":"sentinel-3-optical--sentinel-3b","name":"Sentinel-3B","mission_id":"sentinel-3-optical","mission":"Sentinel-3 OLCI / SLSTR","agency":"ESA/EUMETSAT","status":"active","category":"other","category_label":"Other EO","subcategory":"ocean colour and thermal","norad_id":43437,"default_mode":"OLCI","model":"swath","swath_km":1270.0,"resolution_m":300.0,"day_night":"day_only","access_class":"open","verified":false,"match":["SENTINEL-3B"],"objectives":"Ocean and land colour (OLCI) and surface temperature (SLSTR).","website":"https://sentiwiki.copernicus.eu/web/s3-mission","acquisition_plans":null,"modes":[{"ins":"OLCI","name":"OLCI","model":"swath","swath_km":1270.0,"resolution_m":300.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true},{"ins":"SLSTR","name":"SLSTR thermal","model":"swath","swath_km":1400.0,"resolution_m":1000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":false}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"}],"products":[],"orbit":{"alt":814,"inc":98.6,"ltan":22.0}},{"id":"eos-06--eos-06","name":"EOS-06","mission_id":"eos-06","mission":"EOS-06 (Oceansat-3)","agency":"ISRO","status":"active","category":"other","category_label":"Other EO","subcategory":"ocean colour","norad_id":null,"default_mode":"Nominal","model":"swath","swath_km":1400.0,"resolution_m":360.0,"day_night":"day_only","access_class":"open_registration","verified":false,"match":["EOS-06","OCEANSAT-3"],"objectives":"Ocean colour, sea surface temperature and winds.","website":"https://www.isro.gov.in","acquisition_plans":null,"modes":[{"ins":"OCM-3","name":"Nominal","model":"swath","swath_km":1400.0,"resolution_m":360.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_only","default":true}],"portals":[{"name":"ISRO Bhoonidhi","url":"https://bhoonidhi.nrsc.gov.in"}],"products":[],"orbit":{"alt":740,"inc":98.3,"ltan":24.0}},{"id":"grace-fo--grace-fo-1","name":"GRACE-FO 1","mission_id":"grace-fo","mission":"GRACE-FO","agency":"NASA/GFZ","status":"active","category":"other","category_label":"Other EO","subcategory":"gravity","norad_id":43476,"default_mode":"Gravity","model":"none","swath_km":null,"resolution_m":300000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["GRACE-FO 1"],"objectives":"Monthly mass change (groundwater, ice, oceans). Gravity fields are not per-pass observations.","website":"https://gracefo.jpl.nasa.gov","acquisition_plans":null,"modes":[{"ins":"Microwave ranging + laser interferometer","name":"Gravity","model":"none","swath_km":null,"resolution_m":300000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/GRACE-FO"}],"products":[],"orbit":{"alt":490,"inc":89.0}},{"id":"grace-fo--grace-fo-2","name":"GRACE-FO 2","mission_id":"grace-fo","mission":"GRACE-FO","agency":"NASA/GFZ","status":"active","category":"other","category_label":"Other EO","subcategory":"gravity","norad_id":43477,"default_mode":"Gravity","model":"none","swath_km":null,"resolution_m":300000.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["GRACE-FO 2"],"objectives":"Monthly mass change (groundwater, ice, oceans). Gravity fields are not per-pass observations.","website":"https://gracefo.jpl.nasa.gov","acquisition_plans":null,"modes":[{"ins":"Microwave ranging + laser interferometer","name":"Gravity","model":"none","swath_km":null,"resolution_m":300000.0,"incidence_deg":null,"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"NASA PO.DAAC","url":"https://podaac.jpl.nasa.gov/GRACE-FO"}],"products":[],"orbit":{"alt":490,"inc":89.0}},{"id":"sentinel-1--sentinel-1c","name":"Sentinel-1C","mission_id":"sentinel-1","mission":"Sentinel-1","agency":"ESA","status":"active","category":"sar","category_label":"SAR","subcategory":"C-band","norad_id":null,"default_mode":"IW","model":"access","swath_km":250.0,"resolution_m":10.0,"day_night":"day_night","access_class":"open","verified":false,"match":["SENTINEL-1C"],"objectives":"All-weather, day-and-night C-band SAR for land deformation, floods, sea ice and maritime monitoring.","website":"https://sentiwiki.copernicus.eu/web/s1-mission","acquisition_plans":"https://sentinels.copernicus.eu/copernicus/sentinel-1/acquisition-plans","modes":[{"ins":"C-SAR","name":"IW","model":"access","swath_km":250.0,"resolution_m":10.0,"incidence_deg":[29.1,46.0],"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true},{"ins":"C-SAR","name":"EW","model":"access","swath_km":400.0,"resolution_m":40.0,"incidence_deg":[18.9,47.0],"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":false}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"},{"name":"ASF Vertex","url":"https://search.asf.alaska.edu"}],"products":[{"short_name":"S1_GRD","level":"L1","format":"SAFE/COG","cog":false},{"short_name":"S1_SLC","level":"L1","format":"SAFE","cog":false}],"orbit":{"alt":693,"inc":98.18,"ltan":18.0}},{"id":"sentinel-1--sentinel-1d","name":"Sentinel-1D","mission_id":"sentinel-1","mission":"Sentinel-1","agency":"ESA","status":"active","category":"sar","category_label":"SAR","subcategory":"C-band","norad_id":null,"default_mode":"IW","model":"access","swath_km":250.0,"resolution_m":10.0,"day_night":"day_night","access_class":"open","verified":false,"match":["SENTINEL-1D"],"objectives":"All-weather, day-and-night C-band SAR for land deformation, floods, sea ice and maritime monitoring.","website":"https://sentiwiki.copernicus.eu/web/s1-mission","acquisition_plans":"https://sentinels.copernicus.eu/copernicus/sentinel-1/acquisition-plans","modes":[{"ins":"C-SAR","name":"IW","model":"access","swath_km":250.0,"resolution_m":10.0,"incidence_deg":[29.1,46.0],"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true},{"ins":"C-SAR","name":"EW","model":"access","swath_km":400.0,"resolution_m":40.0,"incidence_deg":[18.9,47.0],"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":false}],"portals":[{"name":"Copernicus Data Space Ecosystem","url":"https://dataspace.copernicus.eu"},{"name":"ASF Vertex","url":"https://search.asf.alaska.edu"}],"products":[{"short_name":"S1_GRD","level":"L1","format":"SAFE/COG","cog":false},{"short_name":"S1_SLC","level":"L1","format":"SAFE","cog":false}],"orbit":{"alt":693,"inc":98.18,"ltan":18.0}},{"id":"nisar--nisar","name":"NISAR","mission_id":"nisar","mission":"NISAR","agency":"NASA/ISRO","status":"active","category":"sar","category_label":"SAR","subcategory":"L-band","norad_id":null,"default_mode":"Science","model":"access","swath_km":242.0,"resolution_m":10.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["NISAR"],"objectives":"L- and S-band SAR for ecosystems, ice, deformation and hazards, with 12-day repeat.","website":"https://nisar.jpl.nasa.gov","acquisition_plans":null,"modes":[{"ins":"L-SAR / S-SAR","name":"Science","model":"access","swath_km":242.0,"resolution_m":10.0,"incidence_deg":[33.0,47.0],"ground_range_km":null,"look_side":"left","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"ASF Vertex (L-band)","url":"https://search.asf.alaska.edu"},{"name":"ISRO Bhoonidhi (S-band)","url":"https://bhoonidhi.nrsc.gov.in"}],"products":[],"orbit":{"alt":747,"inc":98.4,"ltan":18.0}},{"id":"eos-04--eos-04","name":"EOS-04","mission_id":"eos-04","mission":"EOS-04 (RISAT-1A)","agency":"ISRO","status":"active","category":"sar","category_label":"SAR","subcategory":"C-band","norad_id":51656,"default_mode":"MRS","model":"access","swath_km":115.0,"resolution_m":18.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["EOS-04","RISAT-1A"],"objectives":"C-band SAR for agriculture, forestry, soil moisture and flood mapping.","website":"https://www.isro.gov.in","acquisition_plans":null,"modes":[{"ins":"C-band SAR","name":"MRS","model":"access","swath_km":115.0,"resolution_m":18.0,"incidence_deg":[20.0,49.0],"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"ISRO Bhoonidhi","url":"https://bhoonidhi.nrsc.gov.in"}],"products":[],"orbit":{"alt":529,"inc":97.5,"ltan":18.0}},{"id":"saocom--saocom-1a","name":"SAOCOM 1A","mission_id":"saocom","mission":"SAOCOM 1A/1B","agency":"CONAE","status":"active","category":"sar","category_label":"SAR","subcategory":"L-band","norad_id":null,"default_mode":"Stripmap","model":"access","swath_km":40.0,"resolution_m":10.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["SAOCOM 1A","SAOCOM-1A"],"objectives":"L-band SAR for soil moisture and emergency management.","website":"https://www.argentina.gob.ar/ciencia/conae/misiones-espaciales/saocom","acquisition_plans":null,"modes":[{"ins":"L-SAR","name":"Stripmap","model":"access","swath_km":40.0,"resolution_m":10.0,"incidence_deg":[20.0,50.0],"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"CONAE catalogue","url":"https://catalogos.conae.gov.ar"}],"products":[],"orbit":{"alt":620,"inc":97.9,"ltan":18.0}},{"id":"saocom--saocom-1b","name":"SAOCOM 1B","mission_id":"saocom","mission":"SAOCOM 1A/1B","agency":"CONAE","status":"active","category":"sar","category_label":"SAR","subcategory":"L-band","norad_id":null,"default_mode":"Stripmap","model":"access","swath_km":40.0,"resolution_m":10.0,"day_night":"day_night","access_class":"open_registration","verified":false,"match":["SAOCOM 1B","SAOCOM-1B"],"objectives":"L-band SAR for soil moisture and emergency management.","website":"https://www.argentina.gob.ar/ciencia/conae/misiones-espaciales/saocom","acquisition_plans":null,"modes":[{"ins":"L-SAR","name":"Stripmap","model":"access","swath_km":40.0,"resolution_m":10.0,"incidence_deg":[20.0,50.0],"ground_range_km":null,"look_side":"right","max_off_nadir_deg":null,"min_elevation_deg":10.0,"day_night":"day_night","default":true}],"portals":[{"name":"CONAE catalogue","url":"https://catalogos.conae.gov.ar"}],"products":[],"orbit":{"alt":620,"inc":97.9,"ltan":18.0}}];
+const CATS = ["optical","sar","gnss_r","altimetry","hyperspectral","atmospheric","microwave","other"];
+const LABEL = {optical:"Optical",sar:"SAR",gnss_r:"GNSS-R",altimetry:"Altimetry",hyperspectral:"Hyperspectral",atmospheric:"Atmospheric & weather",microwave:"Microwave & passive",other:"Other EO"};
+const css = getComputedStyle(document.documentElement);
+const COLOR = Object.fromEntries(CATS.map(c => [c, css.getPropertyValue("--c-" + c).trim()]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const D2R = Math.PI / 180, MU = 398600.4418, RE = 6378.137, J2 = 1.08262668e-3;
+
+// ---------------------------------------------------------------- astronomy
+const jdOf = ms => ms / 86400000 + 2440587.5;
+function gmst(ms) {
+  const T = (jdOf(ms) - 2451545) / 36525;
+  const sec = 67310.54841 + (876600 * 3600 + 8640184.812866) * T + 0.093104 * T * T - 6.2e-6 * T ** 3;
+  return (((sec % 86400) + 86400) % 86400) / 240 * D2R;
+}
+function sunRA(ms) {
+  const n = jdOf(ms) - 2451545;
+  const L = (280.460 + 0.9856474 * n) * D2R, g = (357.528 + 0.9856003 * n) * D2R;
+  const lam = L + 1.915 * D2R * Math.sin(g) + 0.020 * D2R * Math.sin(2 * g), eps = (23.439 - 4e-7 * n) * D2R;
+  return Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+}
+function hash(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
+const wrapLon = l => ((l + 540) % 360) - 180;
+
+// ---------------------------------------------------------------- orbits
+const EPOCH = Date.now();
+for (const s of SATS) {
+  const o = s.orbit;
+  if (o.geo_lon !== undefined) { s.ill = { geo: o.geo_lon }; continue; }
+  const a = RE + o.alt, n = Math.sqrt(MU / a ** 3), inc = o.inc * D2R;
+  s.ill = { a, n, inc, alt: o.alt, raanDot: -1.5 * n * J2 * (RE / a) ** 2 * Math.cos(inc),
+    raan0: o.ltan !== undefined ? sunRA(EPOCH) + (o.ltan - 12) * 15 * D2R : hash(s.id) * 2 * Math.PI,
+    u0: hash(s.id + "/u") * 2 * Math.PI };
+}
+const live = {};
+function posIll(s, ms) {
+  const o = s.ill;
+  if (o.geo !== undefined) return { lat: 0, lon: o.geo, alt: 35786 };
+  const dt = (ms - EPOCH) / 1000, u = o.u0 + o.n * dt, om = o.raan0 + o.raanDot * dt;
+  const cu = Math.cos(u), su = Math.sin(u), co = Math.cos(om), so = Math.sin(om), ci = Math.cos(o.inc), si = Math.sin(o.inc);
+  const x = co * cu - so * su * ci, y = so * cu + co * su * ci, z = su * si, g = gmst(ms);
+  const xe = Math.cos(g) * x + Math.sin(g) * y, ye = -Math.sin(g) * x + Math.cos(g) * y;
+  return { lat: Math.asin(z) / D2R, lon: Math.atan2(ye, xe) / D2R, alt: o.alt };
+}
+function posLive(s, ms) {
+  const d = new Date(ms), pv = satellite.propagate(live[s.id], d);
+  if (!pv || !pv.position) return null;
+  const g = satellite.eciToGeodetic(pv.position, satellite.gstime(d));
+  return { lat: satellite.degreesLat(g.latitude), lon: satellite.degreesLong(g.longitude), alt: g.height };
+}
+const pos = (s, ms) => (live[s.id] ? posLive(s, ms) : posIll(s, ms));
+const periodMin = s => (live[s.id] ? 2 * Math.PI / live[s.id].no : s.ill.geo !== undefined ? 1436 : 2 * Math.PI / s.ill.n / 60);
+
+// ---------------------------------------------------------------- state
+const state = { enabled: new Set(CATS), selected: new Set(), focus: null, q: "", speed: 1, sim: Date.now(), real: performance.now(), footprints: [], target: null };
+const byId = Object.fromEntries(SATS.map(s => [s.id, s]));
+const visible = s => state.enabled.has(s.category) && (!state.q || `${s.name} ${s.mission} ${s.agency}`.toLowerCase().includes(state.q));
+
+// ---------------------------------------------------------------- map
+const layout = {
+  margin: { l: 0, r: 0, t: 0, b: 0 }, paper_bgcolor: "rgba(0,0,0,0)", showlegend: false, uirevision: "keep",
+  dragmode: "pan", hoverlabel: { bgcolor: "#10242e", bordercolor: "#3d6b7d", font: { family: "Overpass", color: "#e8efe6" } },
+  geo: { projection: { type: "orthographic", rotation: { lon: 78, lat: 15 } }, bgcolor: "rgba(0,0,0,0)",
+    showland: true, landcolor: "#1d3a44", showocean: true, oceancolor: "#0a1820", showcoastlines: true, coastlinecolor: "#5b7d88",
+    showcountries: true, countrycolor: "#2c4c58", showframe: false, showlakes: false,
+    lataxis: { showgrid: true, gridcolor: "#16303b", dtick: 30 }, lonaxis: { showgrid: true, gridcolor: "#16303b", dtick: 30 } },
+};
+const config = { displayModeBar: false, responsive: true, scrollZoom: true };
+
+function track(s) {
+  const per = periodMin(s), past = [], fut = [];
+  for (let t = -per * 0.5; t <= per * 2; t += 1) {
+    const p = pos(s, state.sim + t * 60000); if (!p) continue;
+    (t <= 0 ? past : fut).push(p);
+    if (t === 0) fut.push(p);
+  }
+  return { past, fut };
+}
+
+function traces() {
+  const out = [];
+  for (const f of state.footprints) {
+    const polys = f.geo.type === "Polygon" ? [f.geo.coordinates] : f.geo.coordinates;
+    for (const poly of polys) out.push({ type: "scattergeo", mode: "lines", fill: "toself", hoverinfo: "skip",
+      lon: poly[0].map(c => c[0]), lat: poly[0].map(c => c[1]), fillcolor: COLOR[f.cat] + (f.strong ? "66" : "22"),
+      line: { color: COLOR[f.cat], width: f.strong ? 2 : 0.6 } });
+  }
+  if (state.target) out.push({ type: "scattergeo", mode: "markers", lon: [state.target.lon], lat: [state.target.lat],
+    hovertext: [`Target ${state.target.lat.toFixed(4)}°, ${state.target.lon.toFixed(4)}°`], hoverinfo: "text",
+    marker: { size: 13, color: "#d6127e", line: { color: "#fff", width: 2 }, symbol: "diamond" } });
+  for (const [id] of [...state.selected].map(i => [i])) {
+    const s = byId[id]; if (!s || !visible(s)) continue;
+    const { past, fut } = track(s);
+    out.push({ type: "scattergeo", mode: "lines", lon: past.map(p => p.lon), lat: past.map(p => p.lat), hoverinfo: "skip",
+      line: { color: COLOR[s.category], width: 1.5, dash: "dot" }, opacity: 0.7 });
+    out.push({ type: "scattergeo", mode: "lines", lon: fut.map(p => p.lon), lat: fut.map(p => p.lat), hoverinfo: "skip",
+      line: { color: COLOR[s.category], width: 2.5 } });
+  }
+  const allLabels = $("opt-labels").checked;
+  for (const c of CATS) {
+    if (!state.enabled.has(c)) continue;
+    const ss = SATS.filter(s => s.category === c && visible(s));
+    const ps = ss.map(s => pos(s, state.sim));
+    const keep = ss.map((s, i) => ps[i] && { s, p: ps[i] }).filter(Boolean);
+    out.push({ type: "scattergeo", mode: "markers+text", lon: keep.map(k => k.p.lon), lat: keep.map(k => k.p.lat),
+      text: keep.map(k => (allLabels || state.selected.has(k.s.id) ? k.s.name : "")), textposition: "top right",
+      textfont: { family: "Overpass", size: 12, color: "#e8efe6" }, customdata: keep.map(k => k.s.id),
+      hovertext: keep.map(k => `${k.s.name}<br>${LABEL[c]} · ${k.s.agency}<br>${k.p.lat.toFixed(2)}°, ${k.p.lon.toFixed(2)}° · ${k.p.alt.toFixed(0)} km${live[k.s.id] ? "" : "<br><i>illustrative position</i>"}`),
+      hoverinfo: "text",
+      marker: { color: COLOR[c], size: keep.map(k => (state.selected.has(k.s.id) ? 12 : 7)),
+        symbol: keep.map(k => (live[k.s.id] ? "circle" : "circle-open")), line: { color: COLOR[c], width: 2 } } });
+  }
+  return out;
+}
+
+const gd = $("map");
+let ready = false;
+function draw() {
+  if (!window.Plotly) { $("status").textContent = "Map library did not load; check your connection."; return; }
+  Plotly.react(gd, traces(), layout, config).then(() => {
+    if (!ready) { ready = true; gd.on("plotly_click", e => { const p = e.points && e.points[0]; if (p && p.customdata) select(p.customdata, e.event && e.event.shiftKey); }); }
+  });
+  const d = new Date(state.sim);
+  $("clock").textContent = d.toISOString().slice(0, 19).replace("T", " ") + " UTC" + (state.speed > 1 ? `  ·  ${state.speed}x` : "");
+}
+
+// ---------------------------------------------------------------- sidebar + detail
+function renderCats() {
+  $("cats").innerHTML = CATS.map(c => `<label class="cat ${state.enabled.has(c) ? "" : "off"}"><input type="checkbox" data-cat="${c}" ${state.enabled.has(c) ? "checked" : ""}>
+    <span class="sw" style="background:${COLOR[c]}"></span><span>${LABEL[c]}</span><span class="muted">${SATS.filter(s => s.category === c).length}</span></label>`).join("");
+}
+function renderList() {
+  const rows = SATS.filter(visible);
+  $("count").textContent = `(${rows.length})`;
+  $("list").innerHTML = rows.map(s => `<button type="button" class="item ${state.selected.has(s.id) ? "sel" : ""}" data-id="${esc(s.id)}">
+    <span class="dot" style="background:${COLOR[s.category]}"></span><span>${esc(s.name)}<small>${esc(s.agency)} · ${esc(s.mission)}</small></span></button>`).join("");
+}
+function showTab(name) {
+  document.querySelectorAll(".tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  $("detail").hidden = name !== "details"; $("passes-root").hidden = name !== "passes";
+}
+document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
+function select(id, additive, quiet) {
+  if (!quiet) showTab("details");
+  if (!additive) state.selected = new Set(state.selected.has(id) && state.selected.size === 1 ? [id] : [id]);
+  else state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
+  state.focus = id;
+  const s = byId[id], p = pos(s, state.sim);
+  if (p && !additive) layout.geo.projection.rotation = { lon: p.lon, lat: Math.max(-60, Math.min(60, p.lat)) }, layout.uirevision = "sel-" + id;
+  renderList(); draw(); detail(s);
+}
+function orbitText(s) {
+  if (live[s.id]) {
+    const r = live[s.id], per = 2 * Math.PI / r.no, a = Math.cbrt(MU * (per * 60 / (2 * Math.PI)) ** 2);
+    return `<dt>NORAD ID</dt><dd>${r.satnum}</dd><dt>Altitude</dt><dd>~${(a - RE).toFixed(0)} km</dd><dt>Inclination</dt><dd>${(r.inclo / D2R).toFixed(2)}°</dd><dt>Period</dt><dd>${per.toFixed(1)} min</dd><dt>Elements</dt><dd>live (pasted)</dd>`;
+  }
+  const o = s.orbit;
+  if (o.geo_lon !== undefined) return `<dt>Orbit</dt><dd>Geostationary, ~${o.geo_lon}° longitude</dd><dt>Elements</dt><dd>illustrative</dd>`;
+  return `<dt>Altitude</dt><dd>~${o.alt} km (typical)</dd><dt>Inclination</dt><dd>${o.inc}°</dd>${o.ltan !== undefined ? `<dt>Orbit type</dt><dd>Sun-synchronous</dd>` : ""}<dt>Elements</dt><dd>illustrative</dd>`;
+}
+function detail(s) {
+  $("detail").innerHTML = `
+    <h2 style="font-size:20px">${esc(s.name)}</h2>
+    <p><span class="badge" style="border-color:${COLOR[s.category]}">${esc(LABEL[s.category])}</span><span class="badge">${esc(s.agency)}</span><span class="badge">${esc(s.status)}</span>
+    ${s.verified ? "" : `<span class="badge warn" title="Specs are approximate until checked against the agency source">unverified specs</span>`}</p>
+    <p>${esc(s.objectives || "")}</p>
+    <h3>Orbit</h3><dl class="kv">${orbitText(s)}</dl>
+    <h3>Sensors and modes</h3>
+    <div style="overflow-x:auto"><table><thead><tr><th>Instrument / mode</th><th>Model</th><th class="num">Swath km</th><th class="num">Res. m</th><th>Light</th></tr></thead><tbody>
+    ${s.modes.map(x => `<tr><td>${esc(x.ins)} · ${esc(x.name)}${x.incidence_deg ? `<br><small class="muted">incidence ${x.incidence_deg.join("–")}°, ${esc(x.look_side)}-looking</small>` : ""}${x.max_off_nadir_deg ? `<br><small class="muted">off-nadir up to ${x.max_off_nadir_deg}°</small>` : ""}</td>
+      <td>${esc(x.model)}</td><td class="num">${x.swath_km ?? "–"}</td><td class="num">${x.resolution_m ?? "–"}</td><td>${x.day_night === "day_only" ? "day" : "day + night"}</td></tr>`).join("")}
+    </tbody></table></div>
+    <h3>Data access</h3>
+    <p><span class="badge">${esc(s.access_class.replace("_", " "))}</span></p>
+    <ul>${s.portals.map(p => `<li><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a></li>`).join("")}</ul>
+    ${s.products.length ? `<p class="muted">Products: ${s.products.map(p => esc(`${p.short_name} (${p.level || ""} ${p.format || ""})`)).join(", ")}</p>` : ""}
+    ${s.acquisition_plans ? `<p><a href="${esc(s.acquisition_plans)}" target="_blank" rel="noopener">Official acquisition plans</a></p>` : ""}
+    ${s.website ? `<p><a href="${esc(s.website)}" target="_blank" rel="noopener">Mission website</a></p>` : ""}`;
+}
+
+// ---------------------------------------------------------------- live elements
+const norm = s => s.toUpperCase().replace(/[\s\-_()]+/g, "");
+function loadTLE(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
+  const sets = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith("1 ") && lines[i + 1] && lines[i + 1].startsWith("2 ")) {
+      const name = i > 0 && !lines[i - 1].startsWith("2 ") && !lines[i - 1].startsWith("1 ") ? lines[i - 1].replace(/^0 /, "") : "";
+      sets.push({ name: name.trim(), l1: lines[i], l2: lines[i + 1] }); i++;
+    }
+  }
+  const byNorad = {}, byName = {};
+  for (const t of sets) { byNorad[parseInt(t.l1.slice(2, 7), 10)] = t; if (t.name) byName[norm(t.name)] = byName[norm(t.name)] || t; }
+  let n = 0;
+  for (const s of SATS) {
+    const t = (s.norad_id && byNorad[s.norad_id]) || s.match.map(m => byName[norm(m)]).find(Boolean);
+    if (!t) continue;
+    const rec = satellite.twoline2satrec(t.l1, t.l2);
+    if (rec.error) continue;
+    live[s.id] = rec; n++;
+  }
+  return { sets: sets.length, matched: n };
+}
+function setBanner() {
+  const n = Object.keys(live).length;
+  if (!n) return;
+  $("banner").className = "banner live";
+  $("banner").textContent = `Live positions for ${n} of ${SATS.length} satellites from your pasted elements (filled markers). Hollow markers are still illustrative.`;
+}
+$("open-tle").onclick = () => { $("tle-modal").hidden = false; $("tle-text").focus(); };
+$("tle-cancel").onclick = () => { $("tle-modal").hidden = true; };
+$("tle-file").onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => { $("tle-text").value = t; }); };
+$("tle-load").onclick = () => {
+  const r = loadTLE($("tle-text").value);
+  if (!r.sets) { $("tle-msg").textContent = "No element sets found. Paste the TLE text (name line, then lines starting 1 and 2)."; return; }
+  $("tle-msg").textContent = `${r.sets} element sets read, ${r.matched} catalogue satellites matched.`;
+  setBanner(); draw(); if (state.focus) detail(byId[state.focus]);
+  setTimeout(() => { $("tle-modal").hidden = true; }, 900);
+};
+
+// ---------------------------------------------------------------- events + clock
+$("cats").addEventListener("change", e => { const c = e.target.dataset.cat; if (!c) return; e.target.checked ? state.enabled.add(c) : state.enabled.delete(c); renderCats(); renderList(); draw(); });
+$("list").addEventListener("click", e => { const b = e.target.closest(".item"); if (b) select(b.dataset.id, e.shiftKey); });
+$("q").addEventListener("input", e => { state.q = e.target.value.toLowerCase().trim(); renderList(); draw(); });
+$("opt-labels").addEventListener("change", draw);
+$("clear").addEventListener("click", () => { state.selected.clear(); renderList(); draw(); });
+document.querySelectorAll("[data-speed]").forEach(b => b.addEventListener("click", () => {
+  state.speed = +b.dataset.speed; document.querySelectorAll("[data-speed]").forEach(x => x.classList.toggle("on", x === b)); }));
+$("now").addEventListener("click", () => { state.sim = Date.now(); draw(); });
+setInterval(() => { const t = performance.now(); state.sim += (t - state.real) * state.speed; state.real = t; draw(); }, 1000);
+
+// ---------------------------------------------------------------- pass predictor
+const engineSats = SATS.map(s => ({ ...s, mode: s.modes.find(m => m.default) || s.modes[0] }));
+const passMap = {
+  clear() { state.footprints = []; },
+  showFootprints(rows) { state.footprints = rows.filter(r => r.footprint && r.usable).slice(0, 150).map(r => ({ geo: r.footprint, cat: r.category })); draw(); },
+  highlight(r) {
+    state.footprints = r.footprint ? [{ geo: r.footprint, cat: r.category, strong: true }] : [];
+    state.sim = Date.parse(r.t_tca); state.speed = 1;
+    document.querySelectorAll("[data-speed]").forEach(x => x.classList.toggle("on", x.dataset.speed === "1"));
+    select(r.asset_id, false, true);
+    layout.geo.projection.rotation = { lon: state.target.lon, lat: Math.max(-60, Math.min(60, state.target.lat)) };
+    layout.uirevision = "pass-" + r.asset_id + r.t_tca; draw();
+  },
+};
+const passes = PassesUI.mount({ root: $("passes-root"), map: passMap, canDownload: false, colors: COLOR, labels: LABEL,
+  compute: async q => {
+    state.target = { lat: q.lat, lon: q.lon };
+    layout.geo.projection.rotation = { lon: q.lon, lat: Math.max(-60, Math.min(60, q.lat)) }; layout.uirevision = "t" + q.lat + q.lon;
+    const nLive = Object.keys(live).length;
+    const res = await PassEngine.compute({ sats: engineSats, pos, q, source: nLive ? `${nLive} live element sets + illustrative orbits` : "illustrative orbits" });
+    const ill = engineSats.filter(s => q.categories.includes(s.category) && !live[s.id]).length;
+    if (ill) res.warnings.unshift(`${ill} satellites use illustrative orbits, so their times are examples, not real predictions. Load live elements for real times.`);
+    return res;
+  } });
+passes.setTarget({ lat: 12.9716, lon: 77.5946 });
+
+renderCats(); renderList(); draw();
+$("status").textContent = `${SATS.length} satellites in ${new Set(SATS.map(s => s.mission_id)).size} missions · catalogue specs approximate until verified`;
+}
+</script>
+</body>
+</html>

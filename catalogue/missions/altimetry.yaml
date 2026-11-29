@@ -1,0 +1,145 @@
+# Altimetry missions. For nadir instruments swath_km is the acceptance width around the ground track.
+- id: sentinel-6
+  name: Sentinel-6 Michael Freilich / Sentinel-6B
+  agency: EUMETSAT/ESA/NASA/NOAA
+  status: active
+  category: altimetry
+  subcategory: SAR altimetry
+  objectives: Reference sea-level climate record on the Jason ground track (10-day repeat).
+  website: https://www.eumetsat.int/sentinel-6
+  satellites:
+    - {name: Sentinel-6 MF, norad_id: 46984, match: [SENTINEL-6, SENTINEL-6A, SENTINEL-6 MF]}
+    - {name: Sentinel-6B, match: [SENTINEL-6B]}
+  instruments:
+    - name: Poseidon-4
+      modes:
+        - {name: Nadir, model: nadir, swath_km: 10, resolution_m: 300, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: EUMETSAT Data Store, url: https://data.eumetsat.int}
+      - {name: NASA PO.DAAC, url: https://podaac.jpl.nasa.gov}
+  verified: false
+
+- id: jason-3
+  name: Jason-3
+  agency: NOAA/EUMETSAT/CNES/NASA
+  status: extended
+  category: altimetry
+  subcategory: radar altimetry
+  objectives: Ocean surface topography; now on an interleaved orbit.
+  website: https://www.nesdis.noaa.gov/jason-3
+  satellites:
+    - {name: Jason-3, norad_id: 41240, match: [JASON-3]}
+  instruments:
+    - name: Poseidon-3B
+      modes:
+        - {name: Nadir, model: nadir, swath_km: 10, resolution_m: 2000, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA PO.DAAC, url: https://podaac.jpl.nasa.gov}
+  verified: false
+
+- id: sentinel-3-altimetry
+  name: Sentinel-3 SRAL
+  agency: ESA/EUMETSAT
+  status: active
+  category: altimetry
+  subcategory: SAR altimetry
+  objectives: Sea surface height, inland water and sea-ice altimetry (27-day repeat).
+  website: https://sentiwiki.copernicus.eu/web/s3-mission
+  satellites:
+    - {name: Sentinel-3A, norad_id: 41335, match: [SENTINEL-3A]}
+    - {name: Sentinel-3B, norad_id: 43437, match: [SENTINEL-3B]}
+  instruments:
+    - name: SRAL
+      modes:
+        - {name: Nadir, model: nadir, swath_km: 10, resolution_m: 300, day_night: day_night, default: true}
+  data:
+    access_class: open
+    portals:
+      - {name: Copernicus Data Space Ecosystem, url: https://dataspace.copernicus.eu}
+      - {name: EUMETSAT Data Store, url: https://data.eumetsat.int}
+  verified: false
+
+- id: cryosat-2
+  name: CryoSat-2
+  agency: ESA
+  status: extended
+  category: altimetry
+  subcategory: SAR/SARIn altimetry
+  objectives: Ice-sheet elevation and sea-ice thickness; also inland water.
+  website: https://earth.esa.int/eogateway/missions/cryosat
+  satellites:
+    - {name: CryoSat-2, norad_id: 36508, match: [CRYOSAT 2, CRYOSAT-2]}
+  instruments:
+    - name: SIRAL
+      modes:
+        - {name: Nadir, model: nadir, swath_km: 10, resolution_m: 300, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: ESA EO Gateway, url: https://earth.esa.int/eogateway/missions/cryosat}
+  verified: false
+
+- id: saral
+  name: SARAL/AltiKa
+  agency: ISRO/CNES
+  status: extended
+  category: altimetry
+  subcategory: Ka-band altimetry
+  objectives: Ka-band ocean and inland-water altimetry; drifting orbit phase.
+  website: https://www.aviso.altimetry.fr
+  satellites:
+    - {name: SARAL, norad_id: 39086, match: [SARAL]}
+  instruments:
+    - name: AltiKa
+      modes:
+        - {name: Nadir, model: nadir, swath_km: 10, resolution_m: 1000, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: AVISO, url: https://www.aviso.altimetry.fr}
+      - {name: ISRO MOSDAC, url: https://www.mosdac.gov.in}
+  verified: false
+
+- id: swot
+  name: SWOT
+  agency: NASA/CNES
+  status: active
+  category: altimetry
+  subcategory: wide-swath altimetry
+  objectives: Two-dimensional water surface elevation of oceans, rivers and lakes (21-day repeat).
+  website: https://swot.jpl.nasa.gov
+  satellites:
+    - {name: SWOT, norad_id: 54754, match: [SWOT]}
+  instruments:
+    - name: KaRIn
+      modes:
+        - {name: Two swaths, model: access, ground_range_km: [10, 60], look_side: both, swath_km: 120, resolution_m: 100, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA PO.DAAC, url: https://podaac.jpl.nasa.gov/SWOT}
+  verified: false
+
+- id: icesat-2
+  name: ICESat-2
+  agency: NASA
+  status: active
+  category: altimetry
+  subcategory: laser altimetry
+  objectives: Photon-counting lidar for ice, vegetation height and inland water (91-day repeat).
+  website: https://icesat-2.gsfc.nasa.gov
+  satellites:
+    - {name: ICESat-2, norad_id: 43613, match: [ICESAT-2]}
+  instruments:
+    - name: ATLAS
+      modes:
+        - {name: Six beams, model: nadir, swath_km: 7, resolution_m: 13, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA NSIDC DAAC, url: https://nsidc.org/data/icesat-2}
+  verified: false

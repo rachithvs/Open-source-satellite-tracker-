@@ -1,0 +1,277 @@
+# GNSS-R, hyperspectral, atmospheric, microwave and other missions. Values approximate unless verified: true.
+- id: cygnss
+  name: CYGNSS
+  agency: NASA
+  status: ending
+  category: gnss_r
+  subcategory: GNSS reflectometry
+  objectives: Ocean surface winds in tropical cyclones; soil moisture and inundation over land. Mission scheduled to end December 2026.
+  website: https://cygnss.engin.umich.edu
+  satellites:
+    - {name: CYGNSS FM01, norad_id: 41884, match: [CYGFM01, CYGNSS FM01]}
+    - {name: CYGNSS FM02, norad_id: 41885, match: [CYGFM02, CYGNSS FM02]}
+    - {name: CYGNSS FM03, norad_id: 41886, match: [CYGFM03, CYGNSS FM03]}
+    - {name: CYGNSS FM04, norad_id: 41887, match: [CYGFM04, CYGNSS FM04]}
+    - {name: CYGNSS FM05, norad_id: 41888, match: [CYGFM05, CYGNSS FM05]}
+    - {name: CYGNSS FM07, norad_id: 41890, match: [CYGFM07, CYGNSS FM07]}
+    - {name: CYGNSS FM08, norad_id: 41891, match: [CYGFM08, CYGNSS FM08]}
+  instruments:
+    - name: DDMI
+      modes:
+        - {name: Specular envelope, model: specular, swath_km: 1000, resolution_m: 25000, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA PO.DAAC, url: https://podaac.jpl.nasa.gov/CYGNSS}
+  verified: false
+
+- id: enmap
+  name: EnMAP
+  agency: DLR
+  status: active
+  category: hyperspectral
+  subcategory: imaging spectrometer
+  objectives: 230+ band VNIR-SWIR imaging spectroscopy; acquisitions on request.
+  website: https://www.enmap.org
+  satellites:
+    - {name: EnMAP, norad_id: 52159, match: [ENMAP]}
+  instruments:
+    - name: HSI
+      modes:
+        - {name: Nominal, model: tasking, swath_km: 30, max_off_nadir_deg: 30, resolution_m: 30, day_night: day_only, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: EnMAP portal, url: https://www.enmap.org/data_access/}
+  verified: false
+
+- id: prisma
+  name: PRISMA
+  agency: ASI
+  status: active
+  category: hyperspectral
+  subcategory: imaging spectrometer
+  objectives: Hyperspectral and panchromatic imaging; acquisitions on request.
+  website: https://www.asi.it/en/earth-science/prisma/
+  satellites:
+    - {name: PRISMA, norad_id: 44072, match: [PRISMA]}
+  instruments:
+    - name: PRISMA HSI
+      modes:
+        - {name: Nominal, model: tasking, swath_km: 30, max_off_nadir_deg: 20, resolution_m: 30, day_night: day_only, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: PRISMA portal, url: https://prisma.asi.it}
+  verified: false
+
+- id: emit
+  name: EMIT (on ISS)
+  agency: NASA
+  status: active
+  category: hyperspectral
+  subcategory: imaging spectrometer
+  objectives: Mineral dust source composition; also methane plume detection. Mounted on the ISS (non sun-synchronous).
+  website: https://earth.jpl.nasa.gov/emit/
+  satellites:
+    - {name: ISS (EMIT), norad_id: 25544, match: [ISS (ZARYA)]}
+  instruments:
+    - name: EMIT
+      modes:
+        - {name: Nominal, model: swath, swath_km: 75, resolution_m: 60, day_night: day_only, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA LP DAAC, url: https://lpdaac.usgs.gov}
+  verified: false
+
+- id: pace
+  name: PACE
+  agency: NASA
+  status: active
+  category: hyperspectral
+  subcategory: ocean colour spectrometer
+  objectives: Hyperspectral ocean colour, aerosols and clouds.
+  website: https://pace.gsfc.nasa.gov
+  satellites:
+    - {name: PACE, match: [PACE]}
+  instruments:
+    - name: OCI
+      modes:
+        - {name: Nominal, model: swath, swath_km: 2660, resolution_m: 1000, day_night: day_only, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA OB.DAAC, url: https://oceancolor.gsfc.nasa.gov}
+  verified: false
+
+- id: sentinel-5p
+  name: Sentinel-5P
+  agency: ESA
+  status: active
+  category: atmospheric
+  subcategory: atmospheric composition
+  objectives: Daily global trace gases (NO2, O3, SO2, CH4, CO) and aerosols.
+  website: https://sentiwiki.copernicus.eu/web/s5p-mission
+  satellites:
+    - {name: Sentinel-5P, norad_id: 42969, match: [SENTINEL-5P]}
+  instruments:
+    - name: TROPOMI
+      modes:
+        - {name: Nominal, model: swath, swath_km: 2600, resolution_m: 5500, day_night: day_only, default: true}
+  data:
+    access_class: open
+    portals:
+      - {name: Copernicus Data Space Ecosystem, url: https://dataspace.copernicus.eu}
+  verified: false
+
+- id: metop
+  name: Metop-B / Metop-C
+  agency: EUMETSAT
+  status: active
+  category: atmospheric
+  subcategory: weather
+  objectives: Polar-orbiting operational meteorology (sounding, imaging, scatterometer winds).
+  website: https://www.eumetsat.int/our-satellites/metop-series
+  satellites:
+    - {name: Metop-B, norad_id: 38771, match: [METOP-B]}
+    - {name: Metop-C, norad_id: 43689, match: [METOP-C]}
+  instruments:
+    - name: AVHRR
+      modes:
+        - {name: Nominal, model: swath, swath_km: 2900, resolution_m: 1100, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: EUMETSAT Data Store, url: https://data.eumetsat.int}
+  verified: false
+
+- id: geo-weather
+  name: Geostationary weather (GOES, Himawari, INSAT)
+  agency: NOAA/JMA/ISRO
+  status: active
+  category: atmospheric
+  subcategory: geostationary weather
+  objectives: Continuous full-disk imaging every 10 to 30 minutes.
+  website: https://www.goes-r.gov
+  satellites:
+    - {name: GOES-19, match: [GOES 19]}
+    - {name: GOES-18, match: [GOES 18]}
+    - {name: Himawari-9, match: [HIMAWARI-9]}
+    - {name: INSAT-3DR, match: [INSAT-3DR]}
+    - {name: INSAT-3DS, match: [INSAT-3DS]}
+  instruments:
+    - name: GEO imager
+      modes:
+        - {name: Full disk, model: geo, min_elevation_deg: 10, resolution_m: 2000, day_night: day_night, default: true}
+  data:
+    access_class: open
+    portals:
+      - {name: NOAA Open Data Dissemination, url: https://www.noaa.gov/nodd}
+      - {name: ISRO MOSDAC, url: https://www.mosdac.gov.in}
+  verified: false
+
+- id: smap
+  name: SMAP
+  agency: NASA
+  status: active
+  category: microwave
+  subcategory: soil moisture
+  objectives: L-band radiometry for global soil moisture and freeze/thaw.
+  website: https://smap.jpl.nasa.gov
+  satellites:
+    - {name: SMAP, norad_id: 40376, match: [SMAP]}
+  instruments:
+    - name: L-band radiometer
+      modes:
+        - {name: Nominal, model: swath, swath_km: 1000, resolution_m: 36000, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA NSIDC DAAC, url: https://nsidc.org/data/smap}
+  verified: false
+
+- id: gcom-w
+  name: GCOM-W (AMSR2)
+  agency: JAXA
+  status: extended
+  category: microwave
+  subcategory: passive microwave
+  objectives: Precipitation, water vapour, sea surface temperature, soil moisture, sea ice.
+  website: https://global.jaxa.jp/projects/sat/gcom_w/
+  satellites:
+    - {name: GCOM-W, norad_id: 38337, match: [GCOM-W, SHIZUKU]}
+  instruments:
+    - name: AMSR2
+      modes:
+        - {name: Nominal, model: swath, swath_km: 1450, resolution_m: 10000, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: JAXA G-Portal, url: https://gportal.jaxa.jp}
+  verified: false
+
+- id: sentinel-3-optical
+  name: Sentinel-3 OLCI / SLSTR
+  agency: ESA/EUMETSAT
+  status: active
+  category: other
+  subcategory: ocean colour and thermal
+  objectives: Ocean and land colour (OLCI) and surface temperature (SLSTR).
+  website: https://sentiwiki.copernicus.eu/web/s3-mission
+  satellites:
+    - {name: Sentinel-3A, norad_id: 41335, match: [SENTINEL-3A]}
+    - {name: Sentinel-3B, norad_id: 43437, match: [SENTINEL-3B]}
+  instruments:
+    - name: OLCI
+      modes:
+        - {name: OLCI, model: swath, swath_km: 1270, resolution_m: 300, day_night: day_only, default: true}
+    - name: SLSTR
+      modes:
+        - {name: SLSTR thermal, model: swath, swath_km: 1400, resolution_m: 1000, day_night: day_night}
+  data:
+    access_class: open
+    portals:
+      - {name: Copernicus Data Space Ecosystem, url: https://dataspace.copernicus.eu}
+  verified: false
+
+- id: eos-06
+  name: EOS-06 (Oceansat-3)
+  agency: ISRO
+  status: active
+  category: other
+  subcategory: ocean colour
+  objectives: Ocean colour, sea surface temperature and winds.
+  website: https://www.isro.gov.in
+  satellites:
+    - {name: EOS-06, match: [EOS-06, OCEANSAT-3]}
+  instruments:
+    - name: OCM-3
+      modes:
+        - {name: Nominal, model: swath, swath_km: 1400, resolution_m: 360, day_night: day_only, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: ISRO Bhoonidhi, url: https://bhoonidhi.nrsc.gov.in}
+  verified: false
+
+- id: grace-fo
+  name: GRACE-FO
+  agency: NASA/GFZ
+  status: active
+  category: other
+  subcategory: gravity
+  objectives: Monthly mass change (groundwater, ice, oceans). Gravity fields are not per-pass observations.
+  website: https://gracefo.jpl.nasa.gov
+  satellites:
+    - {name: GRACE-FO 1, norad_id: 43476, match: [GRACE-FO 1]}
+    - {name: GRACE-FO 2, norad_id: 43477, match: [GRACE-FO 2]}
+  instruments:
+    - name: Microwave ranging + laser interferometer
+      modes:
+        - {name: Gravity, model: none, resolution_m: 300000, day_night: day_night, default: true}
+  data:
+    access_class: open_registration
+    portals:
+      - {name: NASA PO.DAAC, url: https://podaac.jpl.nasa.gov/GRACE-FO}
+  verified: false
