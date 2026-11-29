@@ -24,8 +24,8 @@ atmospheric and microwave missions from NASA, ESA, ISRO, NOAA, JAXA, EUMETSAT, U
 ## Quick start
 
 ```bash
-git clone https://github.com/rachithvs/open-source-satellite-tracker.git
-cd open-source-satellite-tracker/backend
+git clone https://github.com/rachithvs/Open-source-satellite-tracker-.git
+cd Open-source-satellite-tracker-/backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"            # add ",clip" for AOI clipping (installs rasterio)
 
