@@ -1,0 +1,84 @@
+# Commercial constellations. Orbits are public (CelesTrak); data needs a licence from each operator.
+# `match_prefix` expands to every satellite whose CelesTrak name starts with the prefix.
+- id: iceye
+  name: ICEYE
+  agency: ICEYE (commercial)
+  status: active
+  category: sar
+  subcategory: X-band
+  objectives: Small-satellite X-band SAR constellation with rapid tasking and high revisit.
+  website: https://www.iceye.com
+  satellites:
+    - {name: ICEYE constellation, match_prefix: ICEYE-}
+  instruments:
+    - name: X-band SAR
+      band: X
+      modes:
+        - {name: Strip, model: tasking, swath_km: 30, max_off_nadir_deg: 35, resolution_m: 3, day_night: day_night, default: true}
+  data:
+    access_class: commercial
+    portals:
+      - {name: ICEYE, url: https://www.iceye.com}
+  verified: false
+
+- id: capella
+  name: Capella Space
+  agency: Capella Space (commercial)
+  status: active
+  category: sar
+  subcategory: X-band
+  objectives: X-band SAR constellation with sub-metre spotlight imaging.
+  website: https://www.capellaspace.com
+  satellites:
+    - {name: Capella constellation, match_prefix: CAPELLA-}
+  instruments:
+    - name: X-band SAR
+      band: X
+      modes:
+        - {name: Spotlight, model: tasking, swath_km: 5, max_off_nadir_deg: 40, resolution_m: 0.5, day_night: day_night, default: true}
+  data:
+    access_class: commercial
+    portals:
+      - {name: Capella Space, url: https://www.capellaspace.com}
+  verified: false
+
+- id: umbra
+  name: Umbra
+  agency: Umbra (commercial)
+  status: active
+  category: sar
+  subcategory: X-band
+  objectives: X-band SAR constellation; an open-data programme publishes some acquisitions.
+  website: https://umbra.space
+  satellites:
+    - {name: Umbra constellation, match_prefix: UMBRA-}
+  instruments:
+    - name: X-band SAR
+      band: X
+      modes:
+        - {name: Spotlight, model: tasking, swath_km: 5, max_off_nadir_deg: 45, resolution_m: 0.25, day_night: day_night, default: true}
+  data:
+    access_class: commercial
+    portals:
+      - {name: Umbra, url: https://umbra.space}
+  verified: false
+
+- id: skysat
+  name: Planet SkySat
+  agency: Planet (commercial)
+  status: active
+  category: optical
+  subcategory: high-resolution
+  objectives: Sub-metre optical imaging with tasking and video.
+  website: https://www.planet.com
+  satellites:
+    - {name: SkySat constellation, match_prefix: SKYSAT-}
+  instruments:
+    - name: SkySat imager
+      modes:
+        - {name: Tasked, model: tasking, swath_km: 6, max_off_nadir_deg: 30, resolution_m: 0.5, day_night: day_only, default: true}
+  data:
+    access_class: commercial
+    portals:
+      - {name: Planet, url: https://www.planet.com}
+  verified: false

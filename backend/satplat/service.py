@@ -83,7 +83,30 @@ class Platform:
             self._rebuild()
         return changed
 
+    def _expand_constellations(self) -> None:
+        """Turn match_prefix entries (commercial constellations) into one asset per live satellite."""
+        from .catalogue import Asset, SatelliteRef, slug
+        from .elements import norm
+
+        base = [a for a in self.assets if not a.__dict__.get("expanded")]
+        extra = []
+        names = sorted(self.store.tles.values(), key=lambda t: t.name)
+        for m in self.missions:
+            for ref in m.satellites:
+                if not ref.match_prefix:
+                    continue
+                pre = norm(ref.match_prefix)
+                hits = [t for t in names if norm(t.name).startswith(pre)][:80]
+                for t in hits:
+                    a = Asset(id=f"{m.id}--{slug(t.name)}", name=t.name, mission=m,
+                              sat=SatelliteRef(name=t.name, norad_id=t.norad_id), category=m.category)
+                    a.__dict__["expanded"] = True
+                    extra.append(a)
+        self.assets = base + extra
+        self.by_id = {a.id: a for a in self.assets}
+
     def _rebuild(self) -> None:
+        self._expand_constellations()
         resolved, missing = self.store.resolve(self.assets)
         ids = [a for a in resolved if staleness_days(resolved[a]) <= STALE_EXCLUDE_DAYS]
         prop = self._factory([(resolved[a].line1, resolved[a].line2) for a in ids]) if ids else None
@@ -217,7 +240,13 @@ class Platform:
         events = []
         if cs:
             events = cs.events_aoi(geometry["coordinates"][0], aoi_points) if geometry and geometry.get("type") == "Polygon" else cs.events(lat, lon)
-            events += self._plan_events(lat, lon, start, days, cats, asset_ids, geometry)
+            planned = self._plan_events(lat, lon, start, days, cats, asset_ids, geometry)
+            if planned:
+                def ts(e):
+                    return datetime.fromisoformat(e.t_tca.replace("Z", "+00:00")).timestamp()
+                # a published plan outranks the geometric guess for the same satellite and pass
+                events = [e for e in events if not any(p.asset_id == e.asset_id and abs(ts(p) - ts(e)) < 1200 for p in planned)]
+                events += planned
             events.sort(key=lambda e: e.t_tca)
         elapsed = time.perf_counter() - t0
         groups: dict[str, list[dict]] = {c: [] for c in CATEGORIES if c in cats}
@@ -237,9 +266,47 @@ class Platform:
             "warnings": sorted(set(warnings)),
         }
 
+    @property
+    def plans(self):
+        if getattr(self, "_plans", None) is None:
+            from .plans import PlanStore
+            self._plans = PlanStore(self.data_dir)
+        return self._plans
+
     def _plan_events(self, lat, lon, start, days, cats, asset_ids, geometry) -> list:
-        """Published acquisition plans (Phase 5); empty until plans are ingested."""
-        return []
+        """Planned acquisitions (ESA KML) covering the target, as events with method acquisition_plan."""
+        from .elements import norm
+        from .orbit.passes import Event, _horizon_pass, PassQuery
+
+        if not self.plans.segments:
+            return []
+        ring = geometry["coordinates"][0] if geometry and geometry.get("type") == "Polygon" else None
+        end = start + timedelta(days=days)
+        hits = self.plans.covering(lat, lon, start.isoformat()[:19] + "Z", end.isoformat()[:19] + "Z", ring)
+        by_sat = {norm(a.sat.name): a for a in self.assets}
+        out = []
+        q = PassQuery(lat=lat, lon=lon, jd_start=datetime_to_jd(start), days=days)
+        for h in hits:
+            a = by_sat.get(norm(h["satellite"] or ""))
+            if not a or a.category not in cats or (asset_ids and a.id not in asset_ids):
+                continue
+            t0 = datetime.fromisoformat(h["start"].replace("Z", "+00:00"))
+            t1 = datetime.fromisoformat(h["end"].replace("Z", "+00:00"))
+            mid = t0 + (t1 - t0) / 2
+            aos = los = dur = None
+            max_el = min_rng = 0.0
+            row = self._row.get(a.id)
+            if row is not None and self._prop is not None:
+                aos, los, dur, max_el, min_rng = _horizon_pass(self._prop, row, datetime_to_jd(mid), q)
+            ev = Event(asset_id=a.id, mode=h["mode"] or a.default_mode.name, method="acquisition_plan",
+                       t_tca=mid.isoformat()[:19] + "Z", t_aos=aos, t_los=los, duration_s=dur,
+                       max_elevation_deg=round(max_el, 1), min_range_km=round(min_rng, 1), cross_track_km=0.0, side="n/a",
+                       direction=h["direction"] or "n/a", incidence_deg=None, sun_elevation_deg=0.0, usable=True,
+                       reason=f"in ESA's published acquisition plan ({h['source']})", marginal=False, tasking=False,
+                       footprint={"type": "Polygon", "coordinates": [h["polygon"]]})
+            ev.aoi_coverage = h.get("aoi_coverage")
+            out.append(ev)
+        return out
 
     def batch_passes(self, points: list[dict], start: Optional[datetime] = None, days: float = 3,
                      categories: Optional[list[str]] = None, **qargs) -> dict:
@@ -330,6 +397,36 @@ class Platform:
         jd0 = datetime_to_jd(datetime(day.year, day.month, day.day, tzinfo=timezone.utc))
         gj = ground_track_geojson(prop, 0, jd0 + 0.5, 720, 720, 30)
         gj["properties"] = {"elements_epoch": t.epoch.isoformat(), "source": "space-track gp_history"}
+        return gj
+
+    # ------------------------------------------------------------ analytics
+    def revisit(self, geometry: dict, start: Optional[datetime] = None, days: float = 30,
+                categories: Optional[list[str]] = None, nadir_tolerance_km: Optional[float] = None) -> dict:
+        from .analytics import revisit_stats
+
+        start = start or datetime.now(timezone.utc)
+        days = min(max(days, 1), 60)
+        res = self.passes(geometry=geometry, start=start, days=days, categories=categories, usable_only=True,
+                          footprints=False, nadir_tolerance_km=nadir_tolerance_km, aoi_points=9)
+        rows = [r for g in res["groups"].values() for r in g]
+        end = start + timedelta(days=days)
+        return {"by_mission": revisit_stats(rows, start, end, "mission"),
+                "by_category": revisit_stats(rows, start, end, "category"),
+                "all": (revisit_stats([{**r, "all": "all"} for r in rows], start, end, "all") or [None])[0],
+                "warnings": res["warnings"], "compute_seconds": res["compute_seconds"],
+                "query": {"start": start.isoformat(), "days": days, "categories": res["query"]["categories"]}}
+
+    def coverage(self, bbox: list[float], cell_deg: float = 1.0, start: Optional[datetime] = None, days: float = 3,
+                 categories: Optional[list[str]] = None) -> dict:
+        from .analytics import coverage_grid
+
+        start = start or datetime.now(timezone.utc)
+        days = min(max(days, 0.25), 7)
+        t0 = time.perf_counter()
+        cs, warnings = self._search(start, days, categories, usable_only=True, footprints=False)
+        gj = coverage_grid(cs, bbox, cell_deg, start, days)
+        gj["properties"].update(compute_seconds=round(time.perf_counter() - t0, 2), warnings=sorted(set(warnings)),
+                                categories=sorted(categories or CATEGORIES))
         return gj
 
     # ------------------------------------------------------------ saved AOIs

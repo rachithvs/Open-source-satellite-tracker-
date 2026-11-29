@@ -89,7 +89,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
 <body>
 <header class="top">
   <div class="brand">EO Satellite Planner</div>
-  <div class="phase">Preview · Phase 4: mission planner</div>
+  <div class="phase">Preview · Phase 5: analytics</div>
   <div class="grow"></div>
   <input id="q" type="search" placeholder="Find a satellite or mission" autocomplete="off">
   <button id="open-tle" type="button">Load live orbital elements</button>
@@ -114,10 +114,12 @@ td.num,th.num{text-align:right;white-space:nowrap}
       <button type="button" role="tab" aria-selected="false" data-tab="details">Details</button>
       <button type="button" role="tab" aria-selected="true" data-tab="passes">Passes</button>
       <button type="button" role="tab" aria-selected="false" data-tab="planner">Planner</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="analytics">Analytics</button>
       <button type="button" role="tab" aria-selected="false" data-tab="data">Data</button>
     </div>
     <div id="passes-root"></div>
     <div id="planner-root" hidden></div>
+    <div id="analytics-root" hidden></div>
     <div id="data-root" hidden><h2>Data search and downloads</h2>
       <p>In the full app this tab searches NASA CMR, Copernicus Data Space, Planetary Computer and ISRO Bhoonidhi for products over your target, then downloads them with resumable multi-connection transfers using the API keys you save (encrypted on your server).</p>
       <p class="muted">This preview page cannot reach those services: hosted previews may not call external APIs. Run the app locally to use it.</p></div>
@@ -151,6 +153,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
 <script>/*__PASS_ENGINE__*/</script>
 <script>/*__PASSES_UI__*/</script>
 <script>/*__PLANNER_UI__*/</script>
+<script>/*__ANALYTICS_UI__*/</script>
 <script>
 {
 const SATS = /*__CATALOGUE__*/[];
@@ -293,7 +296,7 @@ function renderList() {
 }
 function showTab(name) {
   document.querySelectorAll(".tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-  $("detail").hidden = name !== "details"; for (const t of ["passes", "planner", "data"]) $(t + "-root").hidden = name !== t;
+  $("detail").hidden = name !== "details"; for (const t of ["passes", "planner", "analytics", "data"]) $(t + "-root").hidden = name !== t;
 }
 document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
 function select(id, additive, quiet) {
@@ -453,7 +456,22 @@ const planner = PlannerUI.mount({ root: $("planner-root"), colors: COLOR, labels
       warnings: [...(ill ? [`${ill} satellites use illustrative orbits; rankings are examples until you load live elements.`] : []), ...res.warnings],
       compute_seconds: res.compute_seconds, query: { days: body.days } };
   } });
-document.querySelector(".tabs").addEventListener("click", () => planner.refreshWhere());
+const analytics = AnalyticsUI.mount({ root: $("analytics-root"), colors: COLOR, labels: LABEL,
+  getGeometry: () => state.target ? { type: "Point", coordinates: [state.target.lon, state.target.lat] } : null,
+  computeRevisit: async body => {
+    const [lon, lat] = body.geometry.coordinates;
+    const res = await PassEngine.compute({ sats: engineSats, pos, source: engineSource(), q: { lat, lon, start: body.start, days: body.days,
+      categories: body.categories, min_elevation_deg: 0, sun_min_deg: 10, usable_only: true, include_tasking: true, footprints: false } });
+    const rows = Object.values(res.groups).flat(), s = Date.parse(body.start), e = s + body.days * 864e5;
+    const stats = key => { const g = {}; for (const r of rows) (g[r[key]] = g[r[key]] || []).push(Date.parse(r.t_tca));
+      return Object.entries(g).map(([k, ts]) => { ts.sort((a, b) => a - b); const ed = [s, ...ts, e], gaps = ed.slice(1).map((x, i) => (x - ed[i]) / 864e5).sort((a, b) => a - b);
+        return { [key]: k, opportunities: ts.length, mean_gap_days: +(gaps.reduce((a, b) => a + b, 0) / gaps.length).toFixed(2),
+          median_gap_days: +gaps[Math.floor(gaps.length / 2)].toFixed(2), max_gap_days: +gaps[gaps.length - 1].toFixed(2) }; })
+        .sort((a, b) => a.mean_gap_days - b.mean_gap_days); };
+    const all = stats.call(null, "category").length ? (() => { const tagged = rows.map(r => ({ ...r, all: "all" })); rows.splice(0, rows.length, ...tagged); return stats("all")[0]; })() : null;
+    return { by_mission: stats("mission"), all, compute_seconds: res.compute_seconds };
+  } });
+document.querySelector(".tabs").addEventListener("click", () => { planner.refreshWhere(); analytics.refreshWhere(); });
 
 renderCats(); renderList(); draw();
 $("status").textContent = `${SATS.length} satellites in ${new Set(SATS.map(s => s.mission_id)).size} missions · catalogue specs approximate until verified`;

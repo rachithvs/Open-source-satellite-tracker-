@@ -90,6 +90,64 @@ def build_router(platform) -> APIRouter:
         except RuntimeError as exc:
             raise HTTPException(400, str(exc))
 
+    # ------------------------------------------------------------ acquisition plans (Phase 5)
+    @r.get("/plans")
+    def plans():
+        return platform.plans.summary()
+
+    class PlanUpload(BaseModel):
+        name: str = Field(min_length=1, max_length=200)
+        kml: Optional[str] = Field(None, max_length=50_000_000)
+        url: Optional[str] = None
+
+    @r.post("/plans", dependencies=[Depends(require_token)])
+    def add_plan(b: PlanUpload):
+        text = b.kml
+        if not text and b.url:
+            import requests
+            if not b.url.startswith("https://"):
+                raise HTTPException(400, "plan URL must be https")
+            resp = requests.get(b.url, timeout=120, headers={"User-Agent": "eo-sat-platform/0.5"})
+            if resp.status_code != 200:
+                raise HTTPException(502, f"download failed: HTTP {resp.status_code}")
+            text = resp.text
+        if not text:
+            raise HTTPException(400, "give kml text or a url")
+        try:
+            n = platform.plans.add(text, b.name if b.name.endswith(".kml") else b.name + ".kml")
+        except Exception as exc:
+            raise HTTPException(400, f"could not parse KML: {exc}")
+        return {"segments_added": n, **platform.plans.summary()}
+
+    # ------------------------------------------------------------ analytics (Phase 5)
+    class RevisitBody(BaseModel):
+        geometry: dict
+        start: Optional[datetime] = None
+        days: float = Field(30, ge=1, le=60)
+        categories: Optional[list[str]] = None
+        nadir_tolerance_km: Optional[float] = Field(None, gt=0, le=500)
+
+    @r.post("/analytics/revisit")
+    def revisit(b: RevisitBody):
+        try:
+            return platform.revisit(b.geometry, b.start, b.days, b.categories, b.nadir_tolerance_km)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    class CoverageBody(BaseModel):
+        bbox: list[float] = Field(min_length=4, max_length=4)
+        cell_deg: float = Field(1.0, ge=0.05, le=10)
+        start: Optional[datetime] = None
+        days: float = Field(3, gt=0, le=7)
+        categories: Optional[list[str]] = None
+
+    @r.post("/analytics/coverage")
+    def coverage(b: CoverageBody):
+        try:
+            return platform.coverage(b.bbox, b.cell_deg, b.start, b.days, b.categories)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
     class AoiBody(BaseModel):
         name: str = Field(min_length=1, max_length=120)
         geometry: dict

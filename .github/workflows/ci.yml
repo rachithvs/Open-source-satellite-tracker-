@@ -1,0 +1,26 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e "backend[dev]"
+      - name: Validate mission catalogue
+        working-directory: backend
+        run: python -m satplat.cli validate
+      - name: Tests
+        working-directory: backend
+        run: pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check web client syntax
+        run: for f in web/*.js; do node --check "$f"; done

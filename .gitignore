@@ -1,5 +1,5 @@
-data/*.tle
-data/*.json
+data/*
+!data/.gitkeep
 __pycache__/
 *.pyc
 .venv/

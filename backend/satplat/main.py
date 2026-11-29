@@ -47,7 +47,7 @@ async def lifespan(_app: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="EO Satellite Platform", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="EO Satellite Platform", version="0.5.0", lifespan=lifespan)
 api = FastAPI(title="EO Satellite Platform API", version="0.2.0")
 
 

@@ -1,98 +1,107 @@
-# EO Satellite Planner
+# Open-source satellite tracker (EO Satellite Planner)
 
-Open-source Earth-observation satellite tracker and observation planner. Given any point on Earth,
-it shows which satellites can observe it, when, with what sensor, and where to get the data.
+Given any place on Earth, find which Earth-observation satellites can observe it, when, with what sensor,
+and where to get the data. Then download it.
 
-**Status: Phases 0–2 built** (foundation, 3D tracker, pass predictor). Phase 3 (data discovery,
-API-key vault, fast downloads) is next. See the design doc for the full roadmap.
+Built for researchers planning projects across SAR, optical, hyperspectral, GNSS-R, altimetry,
+atmospheric and microwave missions from NASA, ESA, ISRO, NOAA, JAXA, EUMETSAT, USGS and commercial operators.
 
-## Quick start (local)
+## Features
+
+| Area | What you get |
+|---|---|
+| **3D tracker** | CesiumJS globe, live positions for ~60 EO satellites in 8 colour-coded categories (plus commercial constellations), past/future ground tracks, 3D orbit paths, multi-select, place search, time controls |
+| **Pass predictor** | For a point or a drawn area: 24 h to 31 days, any mix of categories. Each result tests what the sensor can actually image (swath, SAR near/far range and look side, nadir altimetry tolerance, SWOT twin swaths, agile tasking, GNSS-R specular points, geostationary). Shows AOS/LOS, max elevation, incidence, ascending/descending, area coverage, timeline, overlaps, CSV/JSON export |
+| **Batch** | Up to 500 points from CSV/GeoJSON in one run |
+| **Acquisition plans** | Load ESA Sentinel-1/2 KML plans; planned acquisitions replace geometric guesses |
+| **Mission planner** | 11 application presets (flood, agriculture, soil moisture, glacier/snow, GLOF, reservoir, oceanography, inland water, forest, disaster, urban) or custom requirements; missions ranked 0-100 with the reasons shown |
+| **Analytics** | Revisit statistics (mean/median/longest gap) per mission and category; coverage heatmap for a region |
+| **Data discovery** | One search across NASA CMR (all DAACs incl. ASF), Copernicus Data Space, Planetary Computer and ISRO Bhoonidhi, with previews, cloud cover, size and access requirements |
+| **Downloads** | Your own API keys, encrypted on your server (AES-256-GCM). Parallel, segmented, resumable downloads within each provider's limits, live progress, checksum checks, aria2/wget/Python manifests, AOI clipping of cloud-optimised GeoTIFFs |
+| **GNSS-R** | True specular-point tracks from GPS elements, not just the receiver's ground track |
+| **History** | Past ground tracks from Space-Track historical elements |
+
+## Quick start
 
 ```bash
-cd backend
+git clone https://github.com/rachithvs/open-source-satellite-tracker.git
+cd open-source-satellite-tracker/backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[dev]"            # add ",clip" for AOI clipping (installs rasterio)
 
-python -m satplat.cli ingest        # download current orbital elements from CelesTrak (needs internet)
-python -m satplat.cli resolve       # which catalogue satellites matched elements
-python -m satplat.cli passes --lat 12.9716 --lon 77.5946 --days 7 \
-    --categories sar,optical,hyperspectral,gnss_r,altimetry
-
-uvicorn satplat.main:app --reload   # then open http://localhost:8000
+python -m satplat.cli ingest       # current orbital elements from CelesTrak (needs internet)
+python -m satplat.cli resolve      # which catalogue satellites matched
+uvicorn satplat.main:app --reload  # open http://localhost:8000
 ```
 
-Or with Docker: `docker compose up --build` and open http://localhost:8000.
-`docker compose --profile full up` also starts PostGIS and Redis (used from Phase 3).
+Then: click Earth (or search a place) and open **Passes**, **Planner** or **Analytics**; add keys under **Keys**
+and use **Data** to search and download.
 
-## What it does now
+Docker: `docker compose up --build`. `docker compose --profile full up` also starts PostGIS and Redis.
 
-- **3D globe (CesiumJS)**: live positions for ~50 EO satellites in 8 categories, colour-coded;
-  past and future ground tracks; 3D orbit path; multi-select (Shift-click); search; base maps
-  (Natural Earth, Esri World Imagery, OpenStreetMap); time controls (1x, 60x, 600x, any time on the timeline).
-- **Satellite pages**: orbit (from current elements), instruments and modes, resolution, swath,
-  incidence range, day/night capability, data portals and access class, acquisition-plan links.
-- **Pass predictor**: click the globe or search a place, choose 24 h / 3 / 7 / 15 days or a custom
-  range and any mix of categories. Results are grouped by category with a timeline, next-pass cards,
-  overlapping windows, sorting, footprints on the globe and CSV/JSON export.
-  Each result is a real *observation* test, not just "above the horizon":
-  - optical / multispectral: point inside the swath, and the sun high enough (configurable)
-  - SAR: point between near and far range on the look side (incidence angle reported)
-  - altimetry / lidar: point within a tolerance of the nadir track (configurable, default 10 km)
-  - SWOT: inside either KaRIn swath, outside the nadir gap
-  - agile satellites (EnMAP, PRISMA, LISS-IV): "possible if tasked" within max off-nadir angle
-  - GNSS-R: approximate envelope where specular points fall (true specular solution: Phase 4)
-  - geostationary: continuous coverage if the satellite is above the horizon
-  AOS, LOS, duration, max elevation, closest range, ascending/descending and swath-edge flags are included.
+### Command line
 
-## Layout
-
+```bash
+python -m satplat.cli passes --lat 12.9716 --lon 77.5946 --days 7 --categories sar,optical,hyperspectral,gnss_r,altimetry
+python -m satplat.cli plans path/or/https/url/to/S1_plan.kml
+python -m satplat.cli collections --provider cdse --match sentinel-3
+python -m satplat.cli keys --test earthdata
+python -m satplat.cli validate --warnings
 ```
-backend/satplat/        Python package
-  catalogue.py          YAML catalogue -> validated models -> observing assets
-  elements.py           CelesTrak download (polite, cached), TLE parsing, catalogue matching
-  orbit/astro.py        time, frames, geodesy, sun position, side-looking geometry
-  orbit/propagator.py   SGP4 (production) and circular-orbit (tests/previews) propagators
-  orbit/passes.py       pass + footprint engine
-  service.py            all platform logic, framework-free
-  main.py               FastAPI app (/api/v1) + static web client
-  cli.py                ingest / resolve / passes
-backend/tests/          pytest suite
-catalogue/missions/     mission YAML (add missions here; see catalogue/README.md)
-web/                    CesiumJS client; pass-engine.js is a browser port of the pass engine
-db/schema.sql           PostGIS schema for Phase 3+
-preview/                single-file preview builder (illustrative orbits / pasted TLEs)
-```
+
+## Security
+
+- **Run it on your own machine, or set `SATPLAT_API_TOKEN`** before exposing it to a network. The token protects keys,
+  downloads, plan uploads and saved areas.
+- Set `SATPLAT_MASTER_KEY` (base64 of 32 random bytes) on servers. Otherwise a key file is created in `data/` with
+  owner-only permissions. Keys are never returned by the API or written to logs.
+- `data/` is git-ignored. Never commit `vault.json` or `master.key`.
 
 ## API (v1)
 
+Interactive docs: `http://localhost:8000/api/v1/docs`.
+
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/satellites?category=sar,optical&q=` | catalogue list |
-| GET | `/api/v1/satellites/{id}` | details, current elements, provenance |
-| GET | `/api/v1/satellites/{id}/groundtrack` | GeoJSON ground track (split at the antimeridian) |
-| GET | `/api/v1/elements/bundle` | all current TLEs for client-side animation |
-| POST | `/api/v1/passes?format=json\|csv` | opportunities for a point (body: lat, lon, start, days, categories, ...) |
-| GET | `/api/v1/geocode?q=` | place search via Nominatim (cached, 1 req/s) |
-| GET | `/api/v1/meta/sources` | element source, fetch time, unmatched satellites |
+| GET | `/satellites`, `/satellites/{id}` | catalogue, details, current elements |
+| GET | `/satellites/{id}/groundtrack`, `/specular`, `/history?day=` | tracks, GNSS-R specular tracks, past tracks |
+| GET | `/elements/bundle` | current TLEs for client-side animation |
+| POST | `/passes` (`?format=csv`) | opportunities for a point or `geometry` polygon |
+| POST | `/passes/batch` | many points |
+| POST | `/planner/rank`; GET `/planner/presets` | mission planner |
+| POST | `/analytics/revisit`, `/analytics/coverage` | revisit statistics, coverage grid |
+| GET/POST | `/plans` | acquisition plans |
+| POST | `/discover`; GET `/discover/sources`, `/discover/collections` | data search |
+| GET/PUT/DELETE | `/keys/{provider}`; POST `/keys/{provider}/test` | API-key vault |
+| POST/GET | `/downloads`, `/downloads/{id}`, `/downloads/{id}/events`, `/cancel`, `/resume` | downloads |
+| POST | `/downloads/manifest?format=aria2\|wget\|python`, `/images/clip` | manifests, AOI clips |
+| GET/POST/DELETE | `/aois` | saved areas |
 
-Interactive docs at `/api/v1/docs` once running.
+## Accuracy notes (please read)
 
-## Accuracy and honesty notes
-
-- Orbits: SGP4 from CelesTrak GP elements, refreshed at most every 2 h. Expect ~1 km error at epoch,
-  growing a few km per day; results warn when elements are > 3 days old and drop them after 14.
-- Sensor geometry in the catalogue is **approximate and marked `verified: false`** until each value is
-  checked against the agency source. Verify before relying on swath edges or incidence limits.
-- A geometric opportunity means the satellite *can* see the point, not that it *will* acquire.
-  Sentinel-1/2 publish acquisition plans; ingesting those is planned so plans outrank geometry.
+- Orbits: SGP4 from CelesTrak elements, refreshed at most every 2 h. Expect ~1 km error at epoch, growing a few
+  km per day. Results warn about elements older than 3 days and drop those older than 14 days.
+- **Catalogue specs are approximate (`verified: false`) until checked against agency sources.** Run
+  `python -m satplat.cli validate --warnings` to see what still needs verifying. Some NORAD IDs and data-collection
+  ids are best guesses; `resolve` and `collections` show what matches.
+- A geometric opportunity means the satellite *can* see the target, not that it *will* acquire. Load acquisition
+  plans where they exist.
 - CYGNSS is scheduled to end in December 2026.
+- Provider endpoints (CDSE OAuth, EUMETSAT tokens, Bhoonidhi API) follow their documentation but were not tested
+  live during development; report problems as issues.
 
-## Tests
+## Development
 
 ```bash
-cd backend && pytest
+cd backend && pytest -q                       # offline test suite
+for f in ../web/*.js; do node --check "$f"; done
+python ../preview/build_preview.py            # single-file preview page (illustrative orbits)
 ```
-The suite checks GMST against Vallado's worked example, geodetic round trips, sun position,
-side-looking geometry, antimeridian splitting, pass detection on synthetic orbits (overhead pass,
-SAR near-range gap and look side, week-long counts, overlaps, nadir tolerance), catalogue loading,
-TLE parsing/checksums, name/NORAD matching, and the service layer end to end.
+
+Layout: `backend/satplat/` (service, orbit engine, discovery, downloads, planner, analytics),
+`catalogue/` (missions, data sources, planner presets), `web/` (CesiumJS client), `db/schema.sql`
+(PostGIS schema for multi-user deployments), `preview/`. See `CONTRIBUTING.md`.
+
+## Licence
+
+Code: Apache-2.0. Mission catalogue: CC BY 4.0. See `LICENSE`.

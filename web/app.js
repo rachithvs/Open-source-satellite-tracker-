@@ -142,7 +142,7 @@ setInterval(() => {
 function showTab(name) {
   document.querySelectorAll(".tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   $("panel-body").hidden = name !== "details";
-  for (const t of ["passes", "data", "keys", "planner"]) { const el = $(`${t}-root`); if (el) el.hidden = name !== t; }
+  for (const t of ["passes", "data", "keys", "planner", "analytics"]) { const el = $(`${t}-root`); if (el) el.hidden = name !== t; }
   document.dispatchEvent(new CustomEvent("tab", { detail: name }));
 }
 document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
